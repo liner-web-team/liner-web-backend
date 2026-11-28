@@ -16,6 +16,7 @@ describe("Lyrics Client", () => {
     const client = createLyricsClient();
 
     expect(client.defaults.baseURL).toBe("https://lyrics.example.test");
+    expect(client.defaults.timeout).toBe(10_000);
     expect(client.defaults.headers.Authorization).toBe("Bearer test-lyrics-key");
   });
 

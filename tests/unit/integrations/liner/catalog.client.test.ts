@@ -15,6 +15,7 @@ describe("Catalog Client", () => {
     const client = createCatalogClient();
 
     expect(client.defaults.baseURL).toBe("https://catalog.example.test");
+    expect(client.defaults.timeout).toBe(10_000);
     expect(client.defaults.headers.Authorization).toBe("Bearer test-api-key");
   });
 });

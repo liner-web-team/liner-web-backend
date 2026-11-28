@@ -11,6 +11,7 @@ export function createCatalogClient(): AxiosInstance {
 
   return axios.create({
     baseURL: env.linerCatalogApiBaseUrl,
+    timeout: 10_000,
     headers: {
       Authorization: `Bearer ${env.linerCatalogApiKey}`,
     },

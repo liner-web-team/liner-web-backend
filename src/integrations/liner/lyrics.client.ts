@@ -10,6 +10,7 @@ export function createLyricsClient(): AxiosInstance {
 
   return axios.create({
     baseURL: env.linerLyricsApiBaseUrl,
+    timeout: 10000,
     headers: {
       Authorization: `Bearer ${env.linerLyricsApiKey}`,
     },

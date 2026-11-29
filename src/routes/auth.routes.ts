@@ -1,8 +1,25 @@
 
 import type { FastifyPluginAsync } from "fastify";
 import type { LoginInput, RegisterInput } from "../shared/contracts/auth.js";
+import { requireAuth } from "../shared/security/require-auth.js";
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
+    /**
+     * Возвращает идентификатор авторизованного пользователя.
+     * Доступ разрешён только после успешной проверки JWT.
+     */
+    app.get(
+        "/me",
+        { preHandler: requireAuth },
+        async (request) => {
+            return {
+                user: {
+                    id: request.authUserId,
+                },
+            };
+        },
+    );
+
     app.post<{ Body: LoginInput }>(
         "/login",
         {

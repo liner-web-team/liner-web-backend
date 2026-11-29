@@ -5,10 +5,12 @@ import { fastifyAwilixPlugin } from "@fastify/awilix";
 import { createDependencyContainer } from "./composition/container.js";
 
 import { healthRoutes } from "./routes/health.routes.js";
+import { catalogRoutes } from "./routes/catalog.routes.js";
+import { authRoutes } from "./routes/auth.routes.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
 import { registerCors } from "./plugins/cors.js";
-import { authRoutes } from "./routes/auth.routes.js";
 import databasePlugin from "./plugins/database.plugin.js";
+import { lyricsRoutes } from "./routes/lyrics.routes.js";
 import { asValue } from "awilix";
 import cookie from "@fastify/cookie";
 
@@ -53,5 +55,9 @@ export function buildApp(
   app.register(healthRoutes);
   app.register(authRoutes, { prefix: "/auth" });
 
+  // Регистрирует защищённые HTTP-маршруты музыкального каталога.
+  app.register(catalogRoutes, { prefix: "/catalog" });
+  app.register(lyricsRoutes, { prefix: "/lyrics" });
+  
   return app;
 }

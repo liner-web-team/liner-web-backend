@@ -7,7 +7,7 @@ import type { AuthRepository } from "../interfaces/auth-repository.interface.js"
 import type { SessionRepository } from "../interfaces/session-repository.interface.js";
 import { AccountAlreadyExistsError } from "../shared/errors/account-already-exists.error.js";
 import { randomBytes, createHash } from "node:crypto";
-import { SignJWT } from "jose";
+import { SignJWT, jwtVerify } from "jose";
 import { env } from "../config/env.js";
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -87,7 +87,37 @@ export function createAuthService(authRepository: AuthRepository, sessionReposit
       };
 
     },
+    // Проверяет подпись и срок действия JWT, возвращает ID пользователя.
+    async verifyAccessToken(accessToken: string) {
+      if (Buffer.byteLength(env.jwtSecret, "utf8") < 32) {
+        throw new Error("JWT_SECRET must be at least 32 bytes");
+      }
+/**
+ * Проверяет JWT Access Token пользователя.
+ * Проверяет подпись и срок действия токена, извлекает userId.
+ * При недействительном или просроченном токене возвращает HTTP 401.
+ * Используется для защиты маршрутов и передачи userId в Catalog и Lyrics.
+ */
+      try {
+        const { payload } = await jwtVerify(
+          accessToken,
+          new TextEncoder().encode(env.jwtSecret),
+          { algorithms: ["HS256"] },
+        );
 
+        if (!payload.sub) {
+          throw new Error("Missing user ID");
+        }
+
+        return { userId: payload.sub };
+      } catch {
+        throw new AppError(
+          "Invalid or expired access token",
+          401,
+          "INVALID_ACCESS_TOKEN",
+        );
+      }
+    },
 
     async login(input: LoginInput) {
       // 1. Проверяем email и пароль

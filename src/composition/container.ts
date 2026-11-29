@@ -15,6 +15,10 @@ import type { createAuthRepository } from "../repositories/auth.repository.js";
 import type { createAuthService } from "../services/auth.service.js";
 import type { SessionRepository } from "../interfaces/session-repository.interface.js";
 import type { AuthController } from "../controllers/auth.controller.js";
+import type { createCatalogService } from "../services/catalog.service.js";
+import type { CatalogController } from "../controllers/catalog.controller.js";
+import type { createLyricsService } from "../services/lyrics.service.js";
+import type { LyricsController } from "../controllers/lyrics.controller.js";
 
 export interface AppDependencies {
   catalogClient: AxiosInstance;
@@ -24,6 +28,10 @@ export interface AppDependencies {
   authService: ReturnType<typeof createAuthService>;
   sessionRepository: SessionRepository;
   authController: AuthController;
+  catalogService: ReturnType<typeof createCatalogService>;
+  catalogController: CatalogController;
+  lyricsService: ReturnType<typeof createLyricsService>;
+  lyricsController: LyricsController;
 }
 
 export function createDependencyContainer() {

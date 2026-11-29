@@ -14,6 +14,10 @@ import { createAuthRepository } from "../repositories/auth.repository.js";
 import { createAuthService } from "../services/auth.service.js";
 import { createSessionRepository } from "../repositories/session.repository.js";
 import { AuthController } from "../controllers/auth.controller.js";
+import { createCatalogService } from "../services/catalog.service.js";
+import { CatalogController } from "../controllers/catalog.controller.js";
+import { createLyricsService } from "../services/lyrics.service.js";
+import { LyricsController } from "../controllers/lyrics.controller.js";
 
 export function registerDependencies(
     container: DependencyContainer,
@@ -22,6 +26,18 @@ export function registerDependencies(
         catalogClient: asFunction(() => createCatalogClient()).singleton(),
 
         lyricsClient: asFunction(() => createLyricsClient()).singleton(),
+
+        //CatalogService с внедрённым Axios-клиентом.
+        catalogService: asFunction(
+            ({ catalogClient }: AppDependencies) =>
+                createCatalogService(catalogClient),
+        ).scoped(),
+
+        // Создаёт LyricsService с внедрённым Axios-клиентом.
+        lyricsService: asFunction(
+            ({ lyricsClient }: AppDependencies) =>
+                createLyricsService(lyricsClient),
+        ).scoped(),
 
         authRepository: asFunction(({ db }: AppDependencies) => {
             if (!db) {
@@ -44,6 +60,8 @@ export function registerDependencies(
         }).scoped(),
 
         authController: asClass(AuthController).scoped(),
+        catalogController: asClass(CatalogController).scoped(),
+        lyricsController: asClass(LyricsController).scoped(),
 
     } satisfies NameAndRegistrationPair<AppDependencies>;
 

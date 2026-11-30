@@ -1,22 +1,12 @@
-
-/**
- * Сервис получения текстов песен LINER.
- * Передаёт ID трека, метаданные и пользовательский контекст
- * в Lyrics API, обрабатывает отсутствие текста песни.
- */
+// Сервис получения текстов песен LINER. Передаёт ID трека, метаданные и пользовательский контекст
+// в Lyrics API, обрабатывает отсутствие текста песни.
 
 import { isAxiosError } from "axios";
 import type { AxiosInstance } from "axios";
 
-import type { LyricsResolveQuery } from "../shared/contracts/lyrics.js";
+import type { LyricsResolveQuery, LyricsResolveResponse } from "../shared/contracts/lyrics.js";
 import { createLinerRequestConfig } from "../integrations/liner/request-context.js";
 import { AppError } from "../shared/errors/app-error.js";
-
-interface LyricsResolveResponse {
-  trackId: string;
-  cached: boolean;
-  lyrics: unknown;
-}
 
 interface LyricsErrorResponse {
   code?: string;
@@ -47,11 +37,7 @@ export function createLyricsService(lyricsClient: AxiosInstance) {
           error.response?.status === 404 &&
           error.response.data?.code === "LYRICS_NOT_FOUND"
         ) {
-          throw new AppError(
-            "Lyrics not found",
-            404,
-            "LYRICS_NOT_FOUND",
-          );
+          throw new AppError("Lyrics not found", 404, "LYRICS_NOT_FOUND");
         }
 
         // Остальные ошибки передаются централизованному обработчику.

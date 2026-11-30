@@ -50,13 +50,19 @@ export type SearchResult =
   | SearchAlbumItem
   | SearchPlaylistItem;
 
-export type ApiSearchItem = SearchResult;
+// Описывает элементы, полученные от Catalog API.
+export type ApiSearchItem =
+  | (ApiTrack & { type: "track" })
+  | SearchArtistItem
+  | SearchAlbumItem
+  | SearchPlaylistItem;
 export type ApiArtist = SearchArtistItem;
 export type ApiAlbum = SearchAlbumItem;
 export type ApiPlaylist = SearchPlaylistItem;
 
+// Описывает результат поиска после преобразования данных.
 export type SearchResponse = {
-  items: ApiSearchItem[];
+  items: SearchResult[];
 };
 
 

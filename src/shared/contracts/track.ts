@@ -2,7 +2,7 @@
 import type { Cover } from "./cover.js";
 
 export interface TrackArtist {
-  id: string;
+  id?: string;
   name: string;
 }
 
@@ -16,17 +16,35 @@ export interface Track {
   title: string;
   artists: TrackArtist[];
   album?: TrackAlbum;
-  durationMs: number;
+  durationMs?: number;
   cover?: Cover;
   explicit?: boolean;
 }
 
-export interface ApiTrack extends Track {
+
+//Контракт трека, получаемого от Catalog API. Учитывает nullable и необязательные поля микросервиса.
+export interface ApiTrack {
+  id: string;
+  title: string;
+
+  artists: {
+    id: string | null;
+    name: string;
+  }[];
+
+  durationMs?: number | null;
+  album?: TrackAlbum | null;
+  cover?: Cover | null;
+  explicit?: boolean;
+
+  audioVariant?: "music-video" | "premium-only";
   type?: "track";
+
   viewer?: {
     liked: boolean;
   };
 }
+
 
 export interface TrackDetails extends Track {
   description?: string;

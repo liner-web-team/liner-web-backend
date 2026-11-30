@@ -2,7 +2,11 @@
 const host = process.env.HOST ?? "127.0.0.1";
 
 const port = Number(process.env.PORT ?? "3000");
-const corsOrigin = process.env.CORS_ORIGIN?.trim() ?? ""; //corsOrigin — разрешённый адрес Frontend.
+// Список разрешённых origins для браузерных запросов.
+const corsOrigins = (process.env.CORS_ORIGIN ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter((origin) => origin !== "");
 const linerCatalogApiBaseUrl = process.env.LINER_CATALOG_API_BASE_URL?.trim() ?? "";
 const linerCatalogApiKey = process.env.LINER_CATALOG_API_KEY?.trim() ?? "";
 const linerLyricsApiBaseUrl = process.env.LINER_LYRICS_API_BASE_URL?.trim() ?? "";
@@ -21,7 +25,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 export const env = {
   host,
   port,
-  corsOrigin,
+  corsOrigins,
   linerCatalogApiBaseUrl,
   linerCatalogApiKey,
   linerLyricsApiBaseUrl,

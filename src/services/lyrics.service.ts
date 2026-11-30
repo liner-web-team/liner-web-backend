@@ -40,6 +40,17 @@ export function createLyricsService(lyricsClient: AxiosInstance) {
           throw new AppError("Lyrics not found", 404, "LYRICS_NOT_FOUND");
         }
 
+        if (
+          isAxiosError<LyricsErrorResponse>(error) &&
+          error.response?.status === 404 &&
+          error.response.data?.code === "LYRICS_INSTRUMENTAL"
+        ) {
+          throw new AppError(
+            "Track is instrumental",
+            404,
+            "LYRICS_INSTRUMENTAL",
+          );
+        }
         // Остальные ошибки передаются централизованному обработчику.
         throw error;
       }

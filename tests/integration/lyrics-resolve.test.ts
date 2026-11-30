@@ -207,5 +207,137 @@ describe("GET /lyrics/tracks/:id/resolve", () => {
         );
     });
 
+  it("returns 429 with safe Retry-After", async () => {
+    lyricsGet.mockRejectedValueOnce(
+      Object.assign(
+        new AxiosError("Sensitive upstream details", "ERR_BAD_RESPONSE"),
+        {
+          response: {
+            status: 429,
+            data: { code: "RATE_LIMITED" },
+            headers: { "retry-after": "15" },
+          },
+        },
+      ),
+    );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/lyrics/tracks/XkIztstvRKc/resolve",
+      headers: { authorization: "Bearer token-a" },
+    });
+
+    expect(response.statusCode).toBe(429);
+    expect(response.headers["retry-after"]).toBe("15");
+    expect(response.json().code).toBe("RATE_LIMITED");
+    expect(response.body).not.toContain("Sensitive upstream details");
+  });
+
+  it("rejects unsafe Retry-After headers", async () => {
+    lyricsGet.mockRejectedValueOnce(
+      Object.assign(
+        new AxiosError("Rate limited", "ERR_BAD_RESPONSE"),
+        {
+          response: {
+            status: 429,
+            data: { code: "RATE_LIMITED" },
+            headers: {
+              "retry-after": "15\r\nX-Injected: true",
+            },
+          },
+        },
+      ),
+    );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/lyrics/tracks/XkIztstvRKc/resolve",
+      headers: { authorization: "Bearer token-a" },
+    });
+
+    expect(response.statusCode).toBe(429);
+    expect(response.headers["retry-after"]).toBeUndefined();
+    expect(response.headers["x-injected"]).toBeUndefined();
+  });
+
+  it("returns safe 502 for upstream 503", async () => {
+    lyricsGet.mockRejectedValueOnce(
+      Object.assign(
+        new AxiosError("Sensitive server error", "ERR_BAD_RESPONSE"),
+        {
+          response: {
+            status: 503,
+            data: { code: "INTERNAL_ERROR" },
+          },
+        },
+      ),
+    );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/lyrics/tracks/XkIztstvRKc/resolve",
+      headers: { authorization: "Bearer token-a" },
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json().code).toBe("UPSTREAM_ERROR");
+    expect(response.body).not.toContain("Sensitive server error");
+  });
+
+  it("returns safe 504 for upstream timeout", async () => {
+    lyricsGet.mockRejectedValueOnce(
+      new AxiosError("Sensitive timeout", "ECONNABORTED"),
+    );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/lyrics/tracks/XkIztstvRKc/resolve",
+      headers: { authorization: "Bearer token-a" },
+    });
+
+    expect(response.statusCode).toBe(504);
+    expect(response.json().code).toBe("UPSTREAM_TIMEOUT");
+    expect(response.body).not.toContain("Sensitive timeout");
+  });
+
+  it("returns safe 502 for DNS failure", async () => {
+    lyricsGet.mockRejectedValueOnce(
+      new AxiosError("Sensitive DNS details", "ENOTFOUND"),
+    );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/lyrics/tracks/XkIztstvRKc/resolve",
+      headers: { authorization: "Bearer token-a" },
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json().code).toBe("UPSTREAM_ERROR");
+    expect(response.body).not.toContain("Sensitive DNS details");
+  });
+
+  it("returns 404 when track is instrumental", async () => {
+    lyricsGet.mockRejectedValueOnce(
+      Object.assign(
+        new AxiosError("Instrumental track", "ERR_BAD_RESPONSE"),
+        {
+          response: {
+            status: 404,
+            data: { code: "LYRICS_INSTRUMENTAL" },
+          },
+        },
+      ),
+    );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/lyrics/tracks/XkIztstvRKc/resolve",
+      headers: { authorization: "Bearer token-a" },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json().code).toBe("LYRICS_INSTRUMENTAL");
+  });
+
 
 });

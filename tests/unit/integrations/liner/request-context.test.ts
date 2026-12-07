@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createLinerRequestConfig } from "../../../../src/integrations/liner/request-context.js";
+import { createLinerRequestConfig } from "../../../../src/infrastructure/integrations/liner/request-context.js";
 
 describe("Liner Request Context", () => {
   it("adds authenticated user ID to request headers", () => {

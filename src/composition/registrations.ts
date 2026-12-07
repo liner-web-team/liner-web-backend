@@ -1,55 +1,105 @@
 /**
- * Регистрация зависимостей приложения в контейнере Awilix.
+ * Регистрация зависимостей приложения LINER Web Backend.
  *
- * Связывает имена зависимостей с конкретными реализациями.
- * Клиенты создаются по требованию, а не при запуске сервера.
+ * Связывает прикладные интерфейсы с инфраструктурными
+ * реализациями и внедряет зависимости в сервисы и контроллеры.
+ *
+ * Управляет жизненными циклами компонентов через Awilix.
  */
 
-import { asClass, asFunction, type NameAndRegistrationPair } from "awilix";
-import type { AppDependencies } from "./container.js";
+import {
+    asClass,
+  asValue,
+    asFunction,
+    type NameAndRegistrationPair,
+} from "awilix";
+
+// Composition.
+import type { AppDependencies } from "./app-dependencies.js";
 import type { DependencyContainer } from "./container.js";
-import { createCatalogClient } from "../integrations/liner/catalog.client.js";
-import { createLyricsClient } from "../integrations/liner/lyrics.client.js";
-import { createAuthRepository } from "../repositories/auth.repository.js";
-import { createAuthService } from "../services/auth.service.js";
-import { createSessionRepository } from "../repositories/session.repository.js";
-import { AuthController } from "../controllers/auth.controller.js";
-import { createCatalogService } from "../services/catalog.service.js";
-import { CatalogController } from "../controllers/catalog.controller.js";
-import { createLyricsService } from "../services/lyrics.service.js";
-import { LyricsController } from "../controllers/lyrics.controller.js";
+
+// Configuration.
+import { env } from "../config/env.js";
+
+// Infrastructure — HTTP-клиенты.
+import { createCatalogClient } from "../infrastructure/integrations/liner/catalog.client.js";
+import { createLyricsClient } from "../infrastructure/integrations/liner/lyrics.client.js";
+
+// Infrastructure — шлюзы интеграций.
+import { createCatalogGateway } from "../infrastructure/integrations/liner/catalog.gateway.js";
+import { createLyricsGateway } from "../infrastructure/integrations/liner/lyrics.gateway.js";
+
+// Infrastructure — репозитории.
+import { createAuthRepository } from "../infrastructure/repositories/auth.repository.js";
+import { createSessionRepository } from "../infrastructure/repositories/session.repository.js";
+
+// Infrastructure — сервисы безопасности.
+import { Argon2PasswordHasher } from "../infrastructure/security/argon2-password-hasher.js";
+import { JwtAccessTokenService } from "../infrastructure/security/jwt-access-token.service.js";
+import { CryptoRefreshTokenService } from "../infrastructure/security/crypto-refresh-token.service.js";
+
+// Application — прикладные сервисы.
+import { createAuthService } from "../application/services/auth.service.js";
+import { createCatalogService } from "../application/services/catalog.service.js";
+import { createLyricsService } from "../application/services/lyrics.service.js";
+
+// Presentation — HTTP-контроллеры.
+import { AuthController } from "../presentation/controllers/auth.controller.js";
+import { CatalogController } from "../presentation/controllers/catalog.controller.js";
+import { LyricsController } from "../presentation/controllers/lyrics.controller.js";
 
 export function registerDependencies(
     container: DependencyContainer,
 ): void {
     const registrations = {
-        catalogClient: asFunction(() => createCatalogClient()).singleton(),
+    // Настройки безопасности HTTP Cookie.
+    secureRefreshCookie: asValue(process.env.NODE_ENV === "production"),
 
-        lyricsClient: asFunction(() => createLyricsClient()).singleton(),
+        // ==================================================
+        // INFRASTRUCTURE — HTTP-клиенты
+        // ==================================================
 
-        //CatalogService с внедрённым Axios-клиентом.
-        catalogService: asFunction(
+        catalogClient: asFunction(
+            () =>
+                createCatalogClient(
+                    env.linerCatalogApiBaseUrl,
+                    env.linerCatalogApiKey,
+                ),
+        ).singleton(),
+
+        lyricsClient: asFunction(
+            () =>
+                createLyricsClient(
+                    env.linerLyricsApiBaseUrl,
+                    env.linerLyricsApiKey,
+                ),
+        ).singleton(),
+
+        // ==================================================
+        // INFRASTRUCTURE — шлюзы интеграций
+        // ==================================================
+
+        catalogGateway: asFunction(
             ({ catalogClient }: AppDependencies) =>
-                createCatalogService(catalogClient),
+                createCatalogGateway(catalogClient),
         ).scoped(),
 
-        // Создаёт LyricsService с внедрённым Axios-клиентом.
-        lyricsService: asFunction(
+        lyricsGateway: asFunction(
             ({ lyricsClient }: AppDependencies) =>
-                createLyricsService(lyricsClient),
+                createLyricsGateway(lyricsClient),
         ).scoped(),
+
+        // ==================================================
+        // INFRASTRUCTURE — репозитории
+        // ==================================================
 
         authRepository: asFunction(({ db }: AppDependencies) => {
             if (!db) {
                 throw new Error("Database is not initialized");
             }
+
             return createAuthRepository(db);
         }).scoped(),
-
-        authService: asFunction(
-            ({ authRepository, sessionRepository }: AppDependencies) =>
-                createAuthService(authRepository, sessionRepository),
-        ).scoped(),
 
         sessionRepository: asFunction(({ db }: AppDependencies) => {
             if (!db) {
@@ -59,12 +109,69 @@ export function registerDependencies(
             return createSessionRepository(db);
         }).scoped(),
 
-        authController: asClass(AuthController).scoped(),
-        catalogController: asClass(CatalogController).scoped(),
-        lyricsController: asClass(LyricsController).scoped(),
+        // ==================================================
+        // INFRASTRUCTURE — сервисы безопасности
+        // ==================================================
 
+        passwordHasher: asClass(
+            Argon2PasswordHasher,
+        ).singleton(),
+
+        accessTokenService: asFunction(
+            () => new JwtAccessTokenService(env.jwtSecret),
+        ).singleton(),
+
+        refreshTokenService: asClass(
+            CryptoRefreshTokenService,
+        ).singleton(),
+
+        // ==================================================
+        // APPLICATION — прикладные сервисы
+        // ==================================================
+
+        authService: asFunction(
+            ({
+                authRepository,
+                sessionRepository,
+                passwordHasher,
+                accessTokenService,
+                refreshTokenService,
+            }: AppDependencies) =>
+                createAuthService(
+                    authRepository,
+                    sessionRepository,
+                    passwordHasher,
+                    accessTokenService,
+                    refreshTokenService,
+                ),
+        ).scoped(),
+
+        catalogService: asFunction(
+            ({ catalogGateway }: AppDependencies) =>
+                createCatalogService(catalogGateway),
+        ).scoped(),
+
+        lyricsService: asFunction(
+            ({ lyricsGateway }: AppDependencies) =>
+                createLyricsService(lyricsGateway),
+        ).scoped(),
+
+        // ==================================================
+        // PRESENTATION — HTTP-контроллеры
+        // ==================================================
+
+        authController: asClass(
+            AuthController,
+        ).scoped(),
+
+        catalogController: asClass(
+            CatalogController,
+        ).scoped(),
+
+        lyricsController: asClass(
+            LyricsController,
+        ).scoped(),
     } satisfies NameAndRegistrationPair<AppDependencies>;
-
 
     container.register(registrations);
 }

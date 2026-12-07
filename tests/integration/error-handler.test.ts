@@ -1,9 +1,16 @@
+/**
+ * Интеграционные тесты централизованного обработчика ошибок.
+ * Проверяют преобразование прикладных ошибок в HTTP-ответы,
+ * безопасность ответов и логирование.
+ */
+
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { Writable } from "node:stream";
 
 import { buildApp } from "../../src/app.js";
-import { AppError } from "../../src/shared/errors/app-error.js";
-import { Writable } from "node:stream";
-import { AxiosError } from "axios";
+import { AppError } from "../../src/presentation/errors/app-error.js";
+import { UpstreamError } from "../../src/application/errors/upstream.error.js";
+import { LyricsError } from "../../src/application/errors/lyrics.error.js";
 
 let app: ReturnType<typeof buildApp>;
 
@@ -89,7 +96,6 @@ describe("Error Handler", () => {
         .split("\n")
         .map((line) => JSON.parse(line));
 
-
       expect(events).toContainEqual(
         expect.objectContaining({
           level: 50,
@@ -102,25 +108,70 @@ describe("Error Handler", () => {
       expect(JSON.stringify(events)).not.toContain(
         "Private diagnostic details",
       );
-
     } finally {
       await loggingApp.close();
     }
   });
 
+  // Проверка прикладных ошибок Lyrics.
 
-  it("returns safe 504 for upstream timeout", async () => {
-    // Имитирует превышение времени ожидания внешнего API.
-    app.get("/test/upstream-timeout", async () => {
-      throw new AxiosError(
-        "timeout of 10000ms exceeded",
-        "ECONNABORTED",
+  it("returns 404 for missing lyrics", async () => {
+    app.get("/test/lyrics-not-found", async () => {
+      throw new LyricsError(
+        "Lyrics not found",
+        "LYRICS_NOT_FOUND",
       );
     });
 
     const response = await app.inject({
       method: "GET",
-      url: "/test/upstream-timeout",
+      url: "/test/lyrics-not-found",
+    });
+
+    expect(response.statusCode).toBe(404);
+
+    expect(response.json()).toEqual({
+      statusCode: 404,
+      code: "LYRICS_NOT_FOUND",
+      message: "Lyrics not found",
+    });
+  });
+
+  it("returns 404 for instrumental tracks", async () => {
+    app.get("/test/lyrics-instrumental", async () => {
+      throw new LyricsError(
+        "Track is instrumental",
+        "LYRICS_INSTRUMENTAL",
+      );
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/test/lyrics-instrumental",
+    });
+
+    expect(response.statusCode).toBe(404);
+
+    expect(response.json()).toEqual({
+      statusCode: 404,
+      code: "LYRICS_INSTRUMENTAL",
+      message: "Track is instrumental",
+    });
+  });
+
+  // Проверка прикладных ошибок внешних интеграций.
+
+  it("returns 504 for application upstream timeout", async () => {
+    app.get("/test/application-upstream-timeout", async () => {
+      throw new UpstreamError(
+        "Upstream service timed out",
+        "UPSTREAM_TIMEOUT",
+      );
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/test/application-upstream-timeout",
     });
 
     expect(response.statusCode).toBe(504);
@@ -130,36 +181,44 @@ describe("Error Handler", () => {
       code: "UPSTREAM_TIMEOUT",
       message: "Upstream service timed out",
     });
-
-    expect(response.body).not.toContain("10000ms");
   });
 
-
-  it("returns safe 429 for upstream rate limit", async () => {
-    // Имитирует ограничение запросов со стороны микросервиса.
-    app.get("/test/upstream-rate-limit", async () => {
-      throw Object.assign(
-        new AxiosError(
-          "Sensitive upstream rate limit details",
-          "ERR_BAD_RESPONSE",
-        ),
-        {
-          response: {
-            status: 429,
-            data: {
-              code: "RATE_LIMITED",
-            },
-            headers: {
-              "retry-after": "15",
-            },
-          },
-        },
+  it("returns 502 for application upstream error", async () => {
+    app.get("/test/application-upstream-error", async () => {
+      throw new UpstreamError(
+        "Upstream service unavailable",
+        "UPSTREAM_ERROR",
       );
     });
 
     const response = await app.inject({
       method: "GET",
-      url: "/test/upstream-rate-limit",
+      url: "/test/application-upstream-error",
+    });
+
+    expect(response.statusCode).toBe(502);
+
+    expect(response.json()).toEqual({
+      statusCode: 502,
+      code: "UPSTREAM_ERROR",
+      message: "Upstream service unavailable",
+    });
+  });
+
+  // Проверка безопасной передачи Retry-After.
+
+  it("returns 429 with valid Retry-After", async () => {
+    app.get("/test/application-rate-limit", async () => {
+      throw new UpstreamError(
+        "Upstream rate limit exceeded",
+        "RATE_LIMITED",
+        "15",
+      );
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/test/application-rate-limit",
     });
 
     expect(response.statusCode).toBe(429);
@@ -171,106 +230,32 @@ describe("Error Handler", () => {
     });
 
     expect(response.headers["retry-after"]).toBe("15");
-
-    expect(response.body).not.toContain(
-      "Sensitive upstream rate limit details",
-    );
   });
 
+  it.each([undefined, "invalid", "-10", "1.5", ""])(
+    "omits invalid Retry-After: %s",
+    async (retryAfter) => {
+      app.get("/test/invalid-retry-after", async () => {
+        throw new UpstreamError(
+          "Upstream rate limit exceeded",
+          "RATE_LIMITED",
+          retryAfter,
+        );
+      });
 
-  it("returns safe 502 for upstream server errors", async () => {
-    // Имитирует HTTP 503 от внешнего микросервиса.
-    app.get("/test/upstream-server-error", async () => {
-      throw Object.assign(
-        new AxiosError(
-          "Sensitive upstream server details",
-          "ERR_BAD_RESPONSE",
-        ),
-        {
-          response: {
-            status: 503,
-            data: {
-              code: "SERVICE_UNAVAILABLE",
-            },
-          },
-        },
-      );
-    });
+      const response = await app.inject({
+        method: "GET",
+        url: "/test/invalid-retry-after",
+      });
 
-    const response = await app.inject({
-      method: "GET",
-      url: "/test/upstream-server-error",
-    });
+      expect(response.statusCode).toBe(429);
+      expect(response.headers["retry-after"]).toBeUndefined();
 
-    expect(response.statusCode).toBe(502);
-
-    expect(response.json()).toEqual({
-      statusCode: 502,
-      code: "UPSTREAM_ERROR",
-      message: "Upstream service unavailable",
-    });
-
-    expect(response.body).not.toContain(
-      "Sensitive upstream server details",
-    );
-  });
-
-
-  it("returns safe 502 when upstream connection is refused", async () => {
-    // Имитирует отказ соединения с внешним микросервисом.
-    app.get("/test/upstream-connection-refused", async () => {
-      throw new AxiosError(
-        "connect ECONNREFUSED 127.0.0.1:3102",
-        "ECONNREFUSED",
-      );
-    });
-
-    const response = await app.inject({
-      method: "GET",
-      url: "/test/upstream-connection-refused",
-    });
-
-    expect(response.statusCode).toBe(502);
-
-    expect(response.json()).toEqual({
-      statusCode: 502,
-      code: "UPSTREAM_ERROR",
-      message: "Upstream service unavailable",
-    });
-
-    expect(response.body).not.toContain("127.0.0.1:3102");
-    expect(response.body).not.toContain("ECONNREFUSED");
-  });
-
-
-  it("returns safe 502 when upstream DNS lookup fails", async () => {
-    // Имитирует ошибку определения адреса микросервиса.
-    app.get("/test/upstream-dns-error", async () => {
-      throw new AxiosError(
-        "getaddrinfo ENOTFOUND internal-lyrics-service",
-        "ENOTFOUND",
-      );
-    });
-
-    const response = await app.inject({
-      method: "GET",
-      url: "/test/upstream-dns-error",
-    });
-
-    expect(response.statusCode).toBe(502);
-
-    expect(response.json()).toEqual({
-      statusCode: 502,
-      code: "UPSTREAM_ERROR",
-      message: "Upstream service unavailable",
-    });
-
-    expect(response.body).not.toContain(
-      "internal-lyrics-service",
-    );
-
-    expect(response.body).not.toContain("ENOTFOUND");
-  });
-
-
+      expect(response.json()).toEqual({
+        statusCode: 429,
+        code: "RATE_LIMITED",
+        message: "Upstream rate limit exceeded",
+      });
+    },
+  );
 });

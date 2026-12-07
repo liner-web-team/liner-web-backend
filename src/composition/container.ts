@@ -1,50 +1,30 @@
 /**
- * Контейнер зависимостей приложения (Dependency Injection).
+ * Создание контейнера зависимостей приложения LINER.
  *
- * Создаёт и настраивает контейнер Awilix, который управляет
- * созданием объектов и внедрением зависимостей между слоями
- * Controllers, Services, Repositories и Integrations.
- *
- * Конкретные зависимости регистрируются отдельно.
+ * Настраивает Awilix и предоставляет типизированный
+ * контейнер для регистрации компонентов приложения.
  */
 
 import { createContainer, InjectionMode } from "awilix";
-import type { AxiosInstance } from "axios";
-import type { createDatabase } from "../db/postgres.connection.js";
-import type { createAuthRepository } from "../repositories/auth.repository.js";
-import type { createAuthService } from "../services/auth.service.js";
-import type { SessionRepository } from "../interfaces/session-repository.interface.js";
-import type { AuthController } from "../controllers/auth.controller.js";
-import type { createCatalogService } from "../services/catalog.service.js";
-import type { CatalogController } from "../controllers/catalog.controller.js";
-import type { createLyricsService } from "../services/lyrics.service.js";
-import type { LyricsController } from "../controllers/lyrics.controller.js";
 
-export interface AppDependencies {
-  catalogClient: AxiosInstance;
-  lyricsClient: AxiosInstance;
-  db?: ReturnType<typeof createDatabase>["db"],
-  authRepository: ReturnType<typeof createAuthRepository>;
-  authService: ReturnType<typeof createAuthService>;
-  sessionRepository: SessionRepository;
-  authController: AuthController;
-  catalogService: ReturnType<typeof createCatalogService>;
-  catalogController: CatalogController;
-  lyricsService: ReturnType<typeof createLyricsService>;
-  lyricsController: LyricsController;
-}
+import type { AppDependencies } from "./app-dependencies.js";
 
 export function createDependencyContainer() {
   return createContainer<AppDependencies>({
-    injectionMode: InjectionMode.PROXY,//PROXY позволит передавать зависимости по именам через объект
-    strict: true,//дополнительные проверки корректности жизненных циклов зависимостей
+    // Внедрение зависимостей по именам через объект.
+    injectionMode: InjectionMode.PROXY,
+
+    // Проверка корректности жизненных циклов зависимостей.
+    strict: true,
   });
 }
 
+// Тип контейнера зависимостей приложения.
 export type DependencyContainer =
   ReturnType<typeof createDependencyContainer>;
 
+// Расширяет типизацию контейнера Fastify Awilix.
 declare module "@fastify/awilix" {
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-  interface Cradle extends AppDependencies { }
+  interface Cradle extends AppDependencies {}
 }

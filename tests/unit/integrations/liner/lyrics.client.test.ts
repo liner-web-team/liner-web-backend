@@ -1,19 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+/**
+ * Модульные тесты фабрики Axios-клиента Lyrics.
+ *
+ * Проверяют конфигурацию HTTP-клиента и обработку
+ * отсутствующего API-ключа без сетевых запросов.
+ */
 
-import { createLyricsClient } from "../../../../src/integrations/liner/lyrics.client.js";
+import { describe, expect, it } from "vitest";
 
-const mockEnv = vi.hoisted(() => ({
-  linerLyricsApiBaseUrl: "https://lyrics.example.test",
-  linerLyricsApiKey: "test-lyrics-key",
-}));
-
-vi.mock("../../../../src/config/env.js", () => ({
-  env: mockEnv,
-}));
+import { createLyricsClient } from "../../../../src/infrastructure/integrations/liner/lyrics.client.js";
 
 describe("Lyrics Client", () => {
   it("creates Axios client with Lyrics URL and API key", () => {
-    const client = createLyricsClient();
+    const client = createLyricsClient(
+      "https://lyrics.example.test",
+      "test-lyrics-key",
+    );
 
     expect(client.defaults.baseURL).toBe("https://lyrics.example.test");
     expect(client.defaults.timeout).toBe(10_000);
@@ -21,14 +22,13 @@ describe("Lyrics Client", () => {
   });
 
   it("rejects missing API key", () => {
-    mockEnv.linerLyricsApiKey = "";
-
-    try {
-      expect(() => createLyricsClient()).toThrow(
-        "Lyrics Service URL and API key must be configured",
-      );
-    } finally {
-      mockEnv.linerLyricsApiKey = "test-lyrics-key";
-    }
+    expect(() =>
+      createLyricsClient(
+        "https://lyrics.example.test",
+        "",
+      ),
+    ).toThrow(
+      "Lyrics Service URL and API key must be configured",
+    );
   });
 });

@@ -1,18 +1,20 @@
-//модульный тест фабрики Axios-клиента каталога. Проверяет конфигурацию HTTP-клиента без сетевых запросов.
+/**
+ * Модульный тест фабрики Axios-клиента каталога.
+ *
+ * Проверяет конфигурацию HTTP-клиента
+ * без сетевых запросов и переменных окружения.
+ */
 
-import { describe, expect, it, vi } from "vitest";
-import { createCatalogClient } from "../../../../src/integrations/liner/catalog.client.js";
+import { describe, expect, it } from "vitest";
 
-vi.mock("../../../../src/config/env.js", () => ({
-  env: {
-    linerCatalogApiBaseUrl: "https://catalog.example.test",
-    linerCatalogApiKey: "test-api-key",
-  },
-}));
+import { createCatalogClient } from "../../../../src/infrastructure/integrations/liner/catalog.client.js";
 
 describe("Catalog Client", () => {
   it("creates Axios client with Catalog URL and API key", () => {
-    const client = createCatalogClient();
+    const client = createCatalogClient(
+      "https://catalog.example.test",
+      "test-api-key",
+    );
 
     expect(client.defaults.baseURL).toBe("https://catalog.example.test");
     expect(client.defaults.timeout).toBe(10_000);

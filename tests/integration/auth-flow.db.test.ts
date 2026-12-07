@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
-import { createDatabase } from "../../src/db/postgres.connection.js";
+import { createDatabase } from "../../src/infrastructure/database/postgres.connection.js";
 import { env } from "../../src/config/env.js";
 
 describe("Auth flow with Neon PostgreSQL", () => {
@@ -18,7 +18,7 @@ describe("Auth flow with Neon PostgreSQL", () => {
         throw new Error("Cannot run database tests in production");
       }
 
-      const { sql } = createDatabase();
+      const { sql } = createDatabase(env.databaseUrl);
       const app = buildApp({}, { enableDatabase: true });
 
       const testId = randomUUID().replaceAll("-", "");

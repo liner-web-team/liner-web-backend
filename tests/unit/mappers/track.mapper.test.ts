@@ -1,12 +1,12 @@
-
 /**
  * Проверяет преобразование данных Catalog API
- * во внутреннюю модель Track.
+ * во внутреннюю доменную сущность Track.
  */
+
 import { describe, expect, it } from "vitest";
 
-import { mapCatalogTrack } from "../../../src/mappers/track.mapper.js";
-import type { ApiTrack } from "../../../src/shared/contracts/track.js";
+import { mapCatalogTrack } from "../../../src/infrastructure/mappers/track.mapper.js";
+import type { ApiTrack } from "../../../src/infrastructure/integrations/liner/dto/track.api.dto.js";
 
 describe("TrackMapper", () => {
   it("removes null values without inventing defaults", () => {

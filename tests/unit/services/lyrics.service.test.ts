@@ -1,166 +1,129 @@
-/**
- * Unit-тесты LyricsService.
- * Проверяют контракт Lyrics API, поддерживаемые форматы,
- * передачу метаданных и обработку ошибок.
- */
+// Проверяет прикладной сервис получения текстов песен
+// независимо от инфраструктурных реализаций.
 
-import { AxiosError, type AxiosInstance } from "axios";
 import { describe, expect, it, vi } from "vitest";
 
-import { createLyricsService } from "../../../src/services/lyrics.service.js";
-import type { LyricsContent, LyricsResolveResponse } from "../../../src/shared/contracts/lyrics.js";
+import { createLyricsService } from "../../../src/application/services/lyrics.service.js";
 
-function createTestService(payload: LyricsResolveResponse) {
-  const get = vi.fn().mockResolvedValue({
-    data: payload,
-  });
+import type { LyricsGateway } from "../../../src/application/interfaces/integrations/lyrics-gateway.interface.js";
 
-  const service = createLyricsService({ get } as unknown as AxiosInstance);
+import type { LyricsResolveResponse } from "../../../src/application/dto/lyrics.dto.js";
 
-  return { get, service };
-}
+import { LyricsError } from "../../../src/application/errors/lyrics.error.js";
+import { UpstreamError } from "../../../src/application/errors/upstream.error.js";
 
-describe("LyricsService contracts", () => {
-  const formats = [
-    {
+describe("LyricsService", () => {
+  const response: LyricsResolveResponse = {
+    trackId: "XkIztstvRKc",
+    cached: false,
+    lyrics: {
       format: "plain",
       content: "Example lyrics",
       syncLevel: "plain",
       contentKind: "plain",
     },
-    {
-      format: "lrc",
-      content: "[00:01.00] Example lyrics",
-      syncLevel: "line_level",
-      contentKind: "line_synced",
-    },
-    {
-      format: "ttml",
-      content: "<tt><body>Example lyrics</body></tt>",
-      syncLevel: "word_level",
-      contentKind: "word_synced",
-    },
-    {
-      format: "qrc",
-      content: "Example QRC content",
-      syncLevel: "syllable_level",
-      contentKind: "syllable_synced",
-    },
-    {
-      format: "richsync",
-      content: '{"lines":[]}',
-      syncLevel: "word_level",
-      contentKind: "word_synced",
-    },
-  ] satisfies LyricsContent[];
+  };
 
-  it.each(formats)("preserves $format lyrics without transformation", async (lyrics) => {
-    const payload: LyricsResolveResponse = {
-      trackId: "XkIztstvRKc",
-      cached: false,
-      lyrics,
-    };
+  it("passes track ID, user ID and metadata to LyricsGateway", async () => {
+    const resolve = vi
+      .fn<LyricsGateway["resolve"]>()
+      .mockResolvedValue(response);
 
-    const { service } = createTestService(payload);
+    const gateway: LyricsGateway = { resolve };
 
-    const result = await service.resolve("XkIztstvRKc", "user-123");
+    const service = createLyricsService(gateway);
 
-    expect(result).toEqual(payload);
-    expect(result.lyrics).toEqual(lyrics);
-  });
-
-  it("passes metadata and authenticated user ID", async () => {
-    const payload: LyricsResolveResponse = {
-      trackId: "XkIztstvRKc",
-      cached: true,
-      lyrics: {
-        format: "lrc",
-        content: "[00:01.00] Test",
-        syncLevel: "line_level",
-        contentKind: "line_synced",
-      },
-    };
-
-    const { get, service } = createTestService(payload);
-
-    const result = await service.resolve("XkIztstvRKc", "user-123", {
+    const metadata = {
       title: "Whiskey in the Jar",
       artist: "Metallica",
       durationMs: 400000,
-    });
-
-    expect(get).toHaveBeenCalledWith(
-      "/v1/tracks/XkIztstvRKc/lyrics/resolve",
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          "x-liner-user-id": "user-123",
-        }),
-        params: {
-          title: "Whiskey in the Jar",
-          artist: "Metallica",
-          durationMs: 400000,
-        },
-      }),
-    );
-
-    expect(result.cached).toBe(true);
-  });
-
-  it("preserves optional matchedTrack metadata", async () => {
-    const payload: LyricsResolveResponse = {
-      trackId: "XkIztstvRKc",
-      cached: false,
-      lyrics: {
-        format: "ttml",
-        content: "<tt />",
-        syncLevel: "word_level",
-        contentKind: "word_synced",
-        matchedTrack: {
-          title: "Whiskey in the Jar",
-          artists: ["Metallica"],
-          durationMs: 400000,
-        },
-      },
     };
 
-    const { service } = createTestService(payload);
+    await service.resolve(
+      "XkIztstvRKc",
+      "user-123",
+      metadata,
+    );
 
-    const result = await service.resolve("XkIztstvRKc", "user-123");
+    expect(resolve).toHaveBeenCalledTimes(1);
 
-    expect(result.lyrics.matchedTrack).toEqual({
-      title: "Whiskey in the Jar",
-      artists: ["Metallica"],
-      durationMs: 400000,
-    });
+    expect(resolve).toHaveBeenCalledWith(
+      "XkIztstvRKc",
+      "user-123",
+      metadata,
+    );
   });
 
-  it("converts LYRICS_NOT_FOUND into AppError", async () => {
-    const error = Object.assign(new AxiosError("Not Found"), {
-      response: {
-        status: 404,
-        data: {
-          code: "LYRICS_NOT_FOUND",
-        },
-      },
-    });
+  it("passes empty metadata by default", async () => {
+    const resolve = vi
+      .fn<LyricsGateway["resolve"]>()
+      .mockResolvedValue(response);
 
-    const get = vi.fn().mockRejectedValue(error);
+    const gateway: LyricsGateway = { resolve };
 
-    const service = createLyricsService({ get } as unknown as AxiosInstance);
+    const service = createLyricsService(gateway);
 
-    await expect(service.resolve("XkIztstvRKc", "user-123")).rejects.toMatchObject({
-      statusCode: 404,
-      code: "LYRICS_NOT_FOUND",
-    });
+    await service.resolve("XkIztstvRKc", "user-123");
+
+    expect(resolve).toHaveBeenCalledWith(
+      "XkIztstvRKc",
+      "user-123",
+      {},
+    );
   });
 
-  it("propagates unexpected upstream errors", async () => {
-    const error = new Error("Lyrics unavailable");
+  it("returns the result received from LyricsGateway", async () => {
+    const resolve = vi
+      .fn<LyricsGateway["resolve"]>()
+      .mockResolvedValue(response);
 
-    const get = vi.fn().mockRejectedValue(error);
+    const gateway: LyricsGateway = { resolve };
 
-    const service = createLyricsService({ get } as unknown as AxiosInstance);
+    const service = createLyricsService(gateway);
 
-    await expect(service.resolve("XkIztstvRKc", "user-123")).rejects.toBe(error);
+    const result = await service.resolve(
+      "XkIztstvRKc",
+      "user-123",
+    );
+
+    expect(result).toBe(response);
+  });
+
+  it("propagates LyricsError from LyricsGateway", async () => {
+    const error = new LyricsError(
+      "Lyrics not found",
+      "LYRICS_NOT_FOUND",
+    );
+
+    const resolve = vi
+      .fn<LyricsGateway["resolve"]>()
+      .mockRejectedValue(error);
+
+    const gateway: LyricsGateway = { resolve };
+
+    const service = createLyricsService(gateway);
+
+    await expect(
+      service.resolve("XkIztstvRKc", "user-123"),
+    ).rejects.toBe(error);
+  });
+
+  it("propagates UpstreamError from LyricsGateway", async () => {
+    const error = new UpstreamError(
+      "Upstream service timed out",
+      "UPSTREAM_TIMEOUT",
+    );
+
+    const resolve = vi
+      .fn<LyricsGateway["resolve"]>()
+      .mockRejectedValue(error);
+
+    const gateway: LyricsGateway = { resolve };
+
+    const service = createLyricsService(gateway);
+
+    await expect(
+      service.resolve("XkIztstvRKc", "user-123"),
+    ).rejects.toBe(error);
   });
 });

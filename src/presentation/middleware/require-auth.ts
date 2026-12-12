@@ -1,41 +1,30 @@
-/**
- * Middleware авторизации LINER.
- *
- * Извлекает JWT Access Token из HTTP-запроса,
- * передаёт его прикладному сервису для проверки
- * и сохраняет идентификатор авторизованного пользователя.
- *
- * Получает зависимости извне и не обращается
- * непосредственно к DI-контейнеру.
- */
+
+//Middleware проверки JWT и определения авторизованного пользователя LINER.
 
 import type { FastifyRequest } from "fastify";
 
-import type { createAuthService } from "../../application/services/auth.service.js";
+import type { AuthService } from "../../application/interfaces/services/auth-service.interface.js";
 
 import { AppError } from "../errors/app-error.js";
 
-// Расширяет HTTP-запрос идентификатором пользователя.
+//Расширяет HTTP-запрос идентификатором пользователя.
 declare module "fastify" {
   interface FastifyRequest {
     authUserId?: string;
   }
 }
 
-// Контракт middleware авторизации.
+//Контракт middleware авторизации.
 export type RequireAuth = (
   request: FastifyRequest,
 ) => Promise<void>;
 
-// Контракт функции получения прикладного сервиса.
+//Контракт функции получения сервиса авторизации.
 type GetAuthService = (
   request: FastifyRequest,
-) => Pick<
-  ReturnType<typeof createAuthService>,
-  "verifyAccessToken"
->;
+) => Pick<AuthService, "verifyAccessToken">;
 
-// Создаёт middleware с внедрённой зависимостью.
+//Создаёт middleware с внедрённой зависимостью.
 export function createRequireAuth(
   getAuthService: GetAuthService,
 ): RequireAuth {

@@ -1,10 +1,24 @@
-import { describe, expect, it } from "vitest";
+//Модульные тесты поставщика воспроизведения SoundCloud.
+
+import { describe, expect, it, vi } from "vitest";
 
 import { createSoundCloudProvider } from "../../../../../src/infrastructure/integrations/playback/soundcloud/soundcloud.provider.js";
 
-//Проверяет поставщика воспроизведения SoundCloud.
+import type { AudioPlayback } from "../../../../../src/application/dto/playback.dto.js";
+
+import { PlaybackUnavailableError } from "../../../../../src/application/errors/playback.error.js";
+
 describe("SoundCloudProvider", () => {
   const provider = createSoundCloudProvider();
+
+  //Тестовые данные прямого аудиопотока.
+  const audioPlayback: AudioPlayback = {
+    type: "audio",
+    source: "soundcloud",
+    protocol: "hls",
+    url: "https://audio.example.com/playlist.m3u8",
+    mimeType: "application/vnd.apple.mpegurl",
+  };
 
   it("identifies SoundCloud as the playback source", () => {
     expect(provider.source).toBe("soundcloud");
@@ -62,5 +76,77 @@ describe("SoundCloudProvider", () => {
     });
 
     expect(result).toBeNull();
+  });
+
+  //Проверяет получение прямого аудиопотока через Resolver.
+  it("resolves direct audio through the stream resolver", async () => {
+    const resolveStream = vi.fn().mockResolvedValue(
+      audioPlayback,
+    );
+
+    const directProvider =
+      createSoundCloudProvider(resolveStream);
+
+    const result = await directProvider.resolve({
+      trackId: "sc:2080701555",
+      userId: "test-user",
+    });
+
+    expect(result).toEqual(audioPlayback);
+
+    expect(resolveStream).toHaveBeenCalledTimes(1);
+
+    expect(resolveStream).toHaveBeenCalledWith(
+      "sc:2080701555",
+    );
+  });
+
+  //Проверяет отсутствие автоматического перехода на Widget.
+  it("returns null when the direct stream is unavailable", async () => {
+    const resolveStream = vi.fn().mockResolvedValue(null);
+
+    const directProvider =
+      createSoundCloudProvider(resolveStream);
+
+    const result = await directProvider.resolve({
+      trackId: "sc:2080701555",
+      userId: "test-user",
+    });
+
+    expect(result).toBeNull();
+    expect(resolveStream).toHaveBeenCalledTimes(1);
+  });
+
+  //Проверяет передачу ошибок Resolver вышестоящему сервису.
+  it("propagates stream resolver errors", async () => {
+    const error = new PlaybackUnavailableError();
+
+    const resolveStream = vi.fn().mockRejectedValue(error);
+
+    const directProvider =
+      createSoundCloudProvider(resolveStream);
+
+    await expect(
+      directProvider.resolve({
+        trackId: "sc:2080701555",
+        userId: "test-user",
+      }),
+    ).rejects.toBe(error);
+  });
+
+  //Проверяет отсутствие вызова Resolver для неподдерживаемого ID.
+  it("does not call the resolver for unsupported tracks", async () => {
+    const resolveStream = vi.fn();
+
+    const directProvider =
+      createSoundCloudProvider(resolveStream);
+
+    const result = await directProvider.resolve({
+      trackId: "B_HSa1dEL9s",
+      userId: "test-user",
+    });
+
+    expect(result).toBeNull();
+    expect(resolveStream).not.toHaveBeenCalled();
   });
 });

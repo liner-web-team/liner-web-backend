@@ -22,7 +22,10 @@ import { createLyricsClient } from "../infrastructure/integrations/liner/lyrics.
 import { createCatalogGateway } from "../infrastructure/integrations/liner/catalog.gateway.js";
 import { createLyricsGateway } from "../infrastructure/integrations/liner/lyrics.gateway.js";
 
-//Infrastructure — поставщики воспроизведения.
+//Infrastructure — компоненты интеграции SoundCloud.
+import { createSoundCloudTokenProvider } from "../infrastructure/integrations/playback/soundcloud/soundcloud-token.provider.js";
+import { createSoundCloudClient } from "../infrastructure/integrations/playback/soundcloud/soundcloud.client.js";
+import { createSoundCloudStreamResolver } from "../infrastructure/integrations/playback/soundcloud/soundcloud-stream.resolver.js";
 import { createSoundCloudProvider } from "../infrastructure/integrations/playback/soundcloud/soundcloud.provider.js";
 
 //Infrastructure — репозитории.
@@ -85,10 +88,52 @@ export function registerDependencies(
         createLyricsGateway(lyricsClient),
     ).scoped(),
 
+    //Infrastructure — компоненты интеграции SoundCloud.
+
+    soundCloudTokenProvider: asFunction(
+      () =>
+        createSoundCloudTokenProvider({
+          clientId: env.soundCloudClientId,
+          clientSecret: env.soundCloudClientSecret,
+        }),
+    ).singleton(),
+
+    soundCloudClient: asFunction(
+      ({ soundCloudTokenProvider }: AppDependencies) =>
+        createSoundCloudClient(soundCloudTokenProvider),
+    ).singleton(),
+
+    soundCloudStreamResolver: asFunction(
+      ({ soundCloudClient }: AppDependencies) =>
+        createSoundCloudStreamResolver(soundCloudClient),
+    ).singleton(),
+
     //Infrastructure — поставщики воспроизведения.
 
     playbackProviders: asFunction(
-      () => [createSoundCloudProvider()],
+      (
+        dependencies: AppDependencies,
+      ): AppDependencies["playbackProviders"] => {
+        switch (env.soundCloudPlaybackMode) {
+          case "direct":
+            return [
+              createSoundCloudProvider(
+                dependencies.soundCloudStreamResolver,
+              ),
+            ];
+
+          case "embed":
+            return [createSoundCloudProvider()];
+
+          case "disabled":
+            return [];
+
+          default:
+            throw new Error(
+              "Invalid SoundCloud playback mode",
+            );
+        }
+      },
     ).singleton(),
 
     //Infrastructure — репозитории.

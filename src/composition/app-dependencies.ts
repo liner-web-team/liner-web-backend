@@ -1,4 +1,3 @@
-
 //Контракт зависимостей приложения LINER Web Backend.
 
 import type { AxiosInstance } from "axios";
@@ -13,6 +12,7 @@ import type { SessionRepository } from "../application/interfaces/repositories/s
 //Application — интерфейсы интеграций.
 import type { CatalogGateway } from "../application/interfaces/integrations/catalog-gateway.interface.js";
 import type { LyricsGateway } from "../application/interfaces/integrations/lyrics-gateway.interface.js";
+import type { PlaybackProvider } from "../application/interfaces/integrations/playback-provider.interface.js";
 
 //Application — интерфейсы безопасности.
 import type { PasswordHasher } from "../application/interfaces/security/password-hasher.interface.js";
@@ -23,11 +23,13 @@ import type { RefreshTokenService } from "../application/interfaces/security/ref
 import type { AuthService } from "../application/interfaces/services/auth-service.interface.js";
 import type { CatalogService } from "../application/interfaces/services/catalog-service.interface.js";
 import type { LyricsService } from "../application/interfaces/services/lyrics-service.interface.js";
+import type { PlaybackService } from "../application/interfaces/services/playback-service.interface.js";
 
 //Presentation — HTTP-контроллеры.
 import type { AuthController } from "../presentation/controllers/auth.controller.js";
 import type { CatalogController } from "../presentation/controllers/catalog.controller.js";
 import type { LyricsController } from "../presentation/controllers/lyrics.controller.js";
+import type { PlaybackController } from "../presentation/controllers/playback.controller.js";
 
 export interface AppDependencies {
   //Настройки безопасности HTTP Cookie.
@@ -44,6 +46,9 @@ export interface AppDependencies {
   catalogGateway: CatalogGateway;
   lyricsGateway: LyricsGateway;
 
+  //Поставщики источников воспроизведения.
+  playbackProviders: readonly PlaybackProvider[];
+
   //Репозитории.
   authRepository: AuthRepository;
   sessionRepository: SessionRepository;
@@ -57,9 +62,11 @@ export interface AppDependencies {
   authService: AuthService;
   catalogService: CatalogService;
   lyricsService: LyricsService;
+  playbackService: PlaybackService;
 
   //HTTP-контроллеры.
   authController: AuthController;
   catalogController: CatalogController;
   lyricsController: LyricsController;
+  playbackController: PlaybackController;
 }

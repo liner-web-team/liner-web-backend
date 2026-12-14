@@ -1,4 +1,3 @@
-
 //Регистрация зависимостей приложения LINER Web Backend и управление их жизненными циклами.
 
 import {
@@ -23,6 +22,9 @@ import { createLyricsClient } from "../infrastructure/integrations/liner/lyrics.
 import { createCatalogGateway } from "../infrastructure/integrations/liner/catalog.gateway.js";
 import { createLyricsGateway } from "../infrastructure/integrations/liner/lyrics.gateway.js";
 
+//Infrastructure — поставщики воспроизведения.
+import { createSoundCloudProvider } from "../infrastructure/integrations/playback/soundcloud/soundcloud.provider.js";
+
 //Infrastructure — репозитории.
 import { createAuthRepository } from "../infrastructure/repositories/auth.repository.js";
 import { createSessionRepository } from "../infrastructure/repositories/session.repository.js";
@@ -36,11 +38,13 @@ import { CryptoRefreshTokenService } from "../infrastructure/security/crypto-ref
 import { createAuthService } from "../infrastructure/services/auth.service.js";
 import { createCatalogService } from "../infrastructure/services/catalog.service.js";
 import { createLyricsService } from "../infrastructure/services/lyrics.service.js";
+import { createPlaybackService } from "../infrastructure/services/playback.service.js";
 
 //Presentation — HTTP-контроллеры.
 import { AuthController } from "../presentation/controllers/auth.controller.js";
 import { CatalogController } from "../presentation/controllers/catalog.controller.js";
 import { LyricsController } from "../presentation/controllers/lyrics.controller.js";
+import { PlaybackController } from "../presentation/controllers/playback.controller.js";
 
 export function registerDependencies(
   container: DependencyContainer,
@@ -80,6 +84,12 @@ export function registerDependencies(
       ({ lyricsClient }: AppDependencies) =>
         createLyricsGateway(lyricsClient),
     ).scoped(),
+
+    //Infrastructure — поставщики воспроизведения.
+
+    playbackProviders: asFunction(
+      () => [createSoundCloudProvider()],
+    ).singleton(),
 
     //Infrastructure — репозитории.
 
@@ -146,6 +156,11 @@ export function registerDependencies(
         createLyricsService(lyricsGateway),
     ).scoped(),
 
+    playbackService: asFunction(
+      ({ playbackProviders }: AppDependencies) =>
+        createPlaybackService(playbackProviders),
+    ).scoped(),
+
     //Presentation — HTTP-контроллеры.
 
     authController: asClass(
@@ -158,6 +173,10 @@ export function registerDependencies(
 
     lyricsController: asClass(
       LyricsController,
+    ).scoped(),
+
+    playbackController: asClass(
+      PlaybackController,
     ).scoped(),
   } satisfies NameAndRegistrationPair<AppDependencies>;
 

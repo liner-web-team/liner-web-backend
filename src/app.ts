@@ -1,9 +1,6 @@
-/**
- * Сборка приложения LINER Web Backend.
- *
- * Создаёт сервер Fastify, подключает DI-контейнер,
- * регистрирует плагины, обработчики ошибок и HTTP-маршруты.
- */
+//Сборка приложения LINER Web Backend.
+//Создаёт сервер Fastify, подключает DI-контейнер,
+//регистрирует плагины, обработчики ошибок и HTTP-маршруты.
 
 import Fastify from "fastify";
 import type {
@@ -15,26 +12,27 @@ import { fastifyAwilixPlugin } from "@fastify/awilix";
 import { asValue } from "awilix";
 import cookie from "@fastify/cookie";
 
-// Configuration.
+//Configuration.
 import { env } from "./config/env.js";
 
-// Composition Root.
+//Composition Root.
 import { createDependencyContainer } from "./composition/container.js";
 import { registerDependencies } from "./composition/registrations.js";
 import databasePlugin from "./composition/database.plugin.js";
 
-// Presentation — обработка ошибок и плагины.
+//Presentation — обработка ошибок и плагины.
 import { errorHandler } from "./presentation/errors/error-handler.js";
 import { registerCors } from "./presentation/plugins/cors.js";
 
-// Presentation — middleware.
+//Presentation — middleware.
 import { createRequireAuth } from "./presentation/middleware/require-auth.js";
 
-// Presentation — HTTP-маршруты.
+//Presentation — HTTP-маршруты.
 import { healthRoutes } from "./presentation/routes/health.routes.js";
 import { authRoutes } from "./presentation/routes/auth.routes.js";
 import { catalogRoutes } from "./presentation/routes/catalog.routes.js";
 import { lyricsRoutes } from "./presentation/routes/lyrics.routes.js";
+import { playbackRoutes } from "./presentation/routes/playback.routes.js";
 
 interface AppConfig {
   enableDatabase?: boolean;
@@ -77,13 +75,13 @@ export function buildApp(
     }
   });
 
-  // Создаёт middleware авторизации.
-  // AuthService разрешается в рамках текущего HTTP-запроса.
+  //Создаёт middleware авторизации.
+  //AuthService разрешается в рамках текущего HTTP-запроса.
   const requireAuth = createRequireAuth(
     (request) => request.diScope.resolve("authService"),
   );
 
-  // Регистрация HTTP-маршрутов.
+  //Регистрация HTTP-маршрутов.
   app.register(healthRoutes);
 
   app.register(authRoutes, {
@@ -111,6 +109,15 @@ export function buildApp(
 
     getLyricsController: (request) =>
       request.diScope.resolve("lyricsController"),
+  });
+
+  app.register(playbackRoutes, {
+    prefix: "/playback",
+
+    requireAuth,
+
+    getPlaybackController: (request) =>
+      request.diScope.resolve("playbackController"),
   });
 
   return app;

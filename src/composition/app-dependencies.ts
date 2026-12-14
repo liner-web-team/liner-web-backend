@@ -4,8 +4,6 @@ import type { AxiosInstance } from "axios";
 
 //Infrastructure.
 import type { createDatabase } from "../infrastructure/database/postgres.connection.js";
-import type { createSoundCloudTokenProvider } from "../infrastructure/integrations/playback/soundcloud/soundcloud-token.provider.js";
-import type { createSoundCloudStreamResolver } from "../infrastructure/integrations/playback/soundcloud/soundcloud-stream.resolver.js";
 
 //Application — интерфейсы репозиториев.
 import type { AuthRepository } from "../application/interfaces/repositories/auth-repository.interface.js";
@@ -47,17 +45,6 @@ export interface AppDependencies {
   //Шлюзы внешних интеграций.
   catalogGateway: CatalogGateway;
   lyricsGateway: LyricsGateway;
-
-  //Компоненты интеграции SoundCloud.
-  soundCloudTokenProvider: ReturnType<
-    typeof createSoundCloudTokenProvider
-  >;
-
-  soundCloudClient: AxiosInstance;
-
-  soundCloudStreamResolver: ReturnType<
-    typeof createSoundCloudStreamResolver
-  >;
 
   //Поставщики источников воспроизведения.
   playbackProviders: readonly PlaybackProvider[];

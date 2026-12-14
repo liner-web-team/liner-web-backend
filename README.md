@@ -1,127 +1,161 @@
-# Liner Web Backend
+# LINER Web Backend
 
-Серверная часть веб-приложения **Liner** — музыкального стримингового сервиса.
+Серверная часть веб-приложения **LINER** — музыкального сервиса, разрабатываемого в рамках командного дипломного проекта.
 
-Проект разрабатывается в рамках командного дипломного проекта.
+Web Backend предоставляет собственный HTTP API для React Frontend, управляет Web-авторизацией и сессиями, интегрируется с Catalog API и Lyrics API и определяет источник воспроизведения музыки. Центральный Main Liner API не является подтверждённой рабочей зависимостью Web Backend.
 
 ## Технологический стек
 
-- **Node.js 24** — среда выполнения JavaScript.
-- **TypeScript 5** — язык программирования.
-- **Fastify 5** — HTTP-фреймворк.
-- **pnpm** — менеджер пакетов.
+- Node.js 24.x, TypeScript 5.9, Fastify 5, pnpm 12.x.
+- Awilix — внедрение зависимостей и управление их жизненными циклами.
+- PostgreSQL (Neon для Web dev), Drizzle ORM и postgres — работа с данными.
+- Axios — HTTP-клиенты Catalog API и Lyrics API.
+- jose, Argon2, Fastify Cookie и Fastify CORS — авторизация, пароли, cookies и политика CORS.
+- Vitest, ESLint, Prettier — тестирование и качество кода.
 
-## Назначение проекта
+## Архитектура
 
-Liner Web Backend отвечает за серверную часть веб-приложения и в дальнейшем будет взаимодействовать с основным Liner API.
-
-Для HTTP-взаимодействия с основным API выбран Axios (интеграция ещё не реализована).
-
-## Структура проекта
+Используется согласованный в команде вариант Clean Architecture. Domain содержит независимые предметные модели; Application — прикладные контракты, DTO и ошибки. Реализации сервисов находятся в Infrastructure, HTTP-адаптеры — в Presentation. Composition Root связывает реализации с контрактами через Awilix.
 
 ```text
 src/
-├── config/            # Конфигурация приложения
-├── integrations/
-│   └── liner/          # Интеграция с Liner API
-├── modules/
-│   └── health/
-│       └── health.routes.ts
-├── plugins/           # Плагины Fastify
-├── shared/
-│   └── errors/        # Общие ошибки
-├── app.ts             # Создание приложения
-└── server.ts          # Запуск HTTP-сервера
+├── domain/
+│   ├── entities/        # Предметные сущности
+│   └── models/          # Предметные модели
+├── application/
+│   ├── dto/             # Прикладные контракты данных
+│   ├── errors/          # Прикладные ошибки
+│   └── interfaces/      # Контракты сервисов, репозиториев,
+│                        # интеграций и безопасности
+├── infrastructure/
+│   ├── database/        # PostgreSQL, Drizzle и схемы
+│   ├── integrations/    # Catalog, Lyrics, Playback providers
+│   ├── mappers/         # Преобразование внешних данных
+│   ├── repositories/    # Реализации репозиториев
+│   ├── security/        # JWT, пароли, refresh-токены
+│   └── services/        # Реализации прикладных сервисов
+├── presentation/
+│   ├── controllers/     # HTTP-контроллеры
+│   ├── dto/             # HTTP-контракты
+│   ├── errors/          # Преобразование ошибок в HTTP-ответы
+│   ├── middleware/      # Проверка access JWT
+│   ├── plugins/         # CORS
+│   └── routes/          # HTTP-маршруты и валидация
+├── composition/         # DI-контейнер, регистрации, подключение БД
+├── config/              # Переменные окружения
+├── app.ts               # Сборка Fastify-приложения
+└── server.ts            # Запуск HTTP-сервера
 
 tests/
-├── unit/              # Модульные тесты
-└── integration/       # Интеграционные тесты
+├── architecture/        # Проверка архитектурных зависимостей
+├── integration/         # HTTP, DI и интеграционные сценарии
+└── unit/                # Модульные тесты
 
-docs/                  # Документация
+docs/architecture/       # Документация архитектуры
 ```
 
-Часть директорий подготовлена для последующей разработки и пока не содержит реализации.
+Domain не зависит от внешних слоёв. Application опирается на Domain; Infrastructure и Presentation используют прикладные контракты. Composition Root собирает приложение. Контейнер создаётся отдельно для каждого приложения; HTTP-контроллеры и прикладные сервисы регистрируются как Scoped, поставщики воспроизведения — как Singleton.
 
-## Требования
+Подробнее: [матрица ответственности компонентов](docs/architecture/service-responsibilities.md).
 
-- Node.js 24.x
-- pnpm 12.x
+## Требования и локальная установка
 
-## Установка
+- Node.js 24.x.
+- pnpm 12.18.0 (версия указана в package.json).
+- Доступ к согласованной Web dev базе PostgreSQL и, для соответствующих маршрутов, к Catalog API и Lyrics API.
 
-Клонировать репозиторий и установить зависимости:
-
-```bash
-git clone https://github.com/OleksiiMusienko/liner-web-backend.git
+```powershell
+git clone https://github.com/liner-web-team/liner-web-backend.git
 cd liner-web-backend
-pnpm install
+pnpm install --frozen-lockfile
+Copy-Item .env.example .env
 ```
+
+Заполните локальный `.env` согласованными параметрами. Не коммитьте секреты и реальные строки подключения.
+
+| Переменная | Назначение |
+|---|---|
+| `HOST` | Адрес прослушивания HTTP-сервера (локально 127.0.0.1) |
+| `PORT` | Порт HTTP-сервера (локально 3000) |
+| `CORS_ORIGIN` | Разрешённые browser origins через запятую |
+| `DATABASE_URL` | Строка подключения PostgreSQL |
+| `JWT_SECRET` | Секрет HS256, не менее 32 байт UTF-8 |
+| `LINER_CATALOG_API_BASE_URL` | Базовый адрес Catalog API |
+| `LINER_CATALOG_API_KEY` | Партнёрский ключ Catalog API |
+| `LINER_LYRICS_API_BASE_URL` | Базовый адрес Lyrics API |
+| `LINER_LYRICS_API_KEY` | Партнёрский ключ Lyrics API |
+
+SoundCloud Widget не требует дополнительных секретов SoundCloud в Web Backend. Схемы Drizzle соответствуют согласованным таблицам `account.users`, `account.profiles`, `account.sessions`; изменение общей схемы БД согласовывается с ответственными за неё участниками команды.
 
 ## Сборка и запуск
 
-Проверка типов:
-
-```bash
+```powershell
 pnpm typecheck
-```
-
-Компиляция TypeScript:
-
-```bash
 pnpm build
-```
-
-Запуск сервера:
-
-```bash
 pnpm start
 ```
 
-После запуска сервер доступен по адресу:
+`pnpm start` загружает `.env` и запускает `dist/server.js`. При стандартной локальной конфигурации адрес сервера — `http://127.0.0.1:3000`.
 
-`http://127.0.0.1:3000`
-
-## Health Check
-
-Проверка работоспособности сервера:
-
-```http
-GET /health
+```powershell
+curl.exe -i http://127.0.0.1:3000/health
 ```
 
-Ожидаемый ответ (HTTP 200):
+Ожидается HTTP 200 и `{"status":"ok"}`. Health Check подтверждает ответ приложения, но не гарантирует доступность всех внешних сервисов или БД.
+
+## HTTP API
+
+| Метод и маршрут | Авторизация | Назначение |
+|---|---|---|
+| GET `/health` | Нет | Проверка работоспособности HTTP-сервера |
+| POST `/auth/register` | Нет | Регистрация Web-пользователя |
+| POST `/auth/login` | Нет | Вход, выдача access JWT и refresh cookie |
+| GET `/auth/me` | Bearer JWT | Получение текущего пользователя |
+| GET `/catalog/search` | Bearer JWT | Поиск по `q`, опционально `type` |
+| GET `/lyrics/tracks/:id/resolve` | Bearer JWT | Получение текста песни |
+| GET `/playback/tracks/:id/resolve` | Bearer JWT | Определение источника воспроизведения |
+
+Для защищённых маршрутов передаётся `Authorization: Bearer <accessToken>`. Категории поиска: `all`, `track`, `artist`, `album`, `playlist`. Lyrics принимает опциональные `title`, `artist`, `durationMs`. Партнёрские ключи остаются на сервере; Backend передаёт доверенный `x-liner-user-id`, полученный из проверенного JWT.
+
+## Playback (SCRUM-122)
+
+Маршрут Playback использует `PlaybackController`, `PlaybackService` и контракт `PlaybackProvider`. SoundCloud Provider формирует URL официального встроенного плеера по ID вида `sc:2080701555`.
+
+Пример успешного ответа:
 
 ```json
 {
-  "status": "ok"
+  "trackId": "sc:2080701555",
+  "playback": {
+    "type": "embed",
+    "source": "soundcloud",
+    "url": "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F2080701555&auto_play=false"
+  }
 }
 ```
 
-## Правила работы с Git
+Backend не передаёт и не проксирует аудиобайты SoundCloud. HTTP 200 подтверждает получение ссылки на виджет, а не доступность или успешное воспроизведение трека. На Frontend предстоит подключить видимый SoundCloud Widget и управлять им через Widget API, включая обработку недоступности трека и ограничений браузера.
 
-В проекте используется следующая стратегия ветвления:
+Контракт `AudioPlayback` сохранён для будущих прямых потоков. Провайдеры YouTube и R2 пока не зарегистрированы. Для их подключения требуется отдельная реализация и проверка источника.
 
-- `main` — стабильная ветка.
-- `develop` — основная ветка разработки.
-- `feature/*` — ветки для отдельных задач.
+## Проверки разработчика
 
-Изменения в `develop` вносятся через Pull Request. Прямые изменения защищённых веток не используются в обычном процессе разработки.
+```powershell
+pnpm typecheck
+pnpm exec tsc --noEmit -p tests/tsconfig.json
+pnpm lint
+pnpm test
+pnpm build
+```
 
-Сообщения коммитов оформляются в стиле Conventional Commits.
+Обычные тесты не требуют реального подключения ко всем внешним сервисам. Тест Auth с Neon по умолчанию пропущен и включается отдельно через `RUN_NEON_AUTH_TEST=1` при наличии необходимых переменных окружения. Его следует запускать только на согласованной тестовой БД, поскольку он создаёт и удаляет тестовые записи.
 
 ## Текущее состояние
 
-Реализовано:
+Реализованы серверная регистрация и вход, создание Web-сессий, проверка JWT, `/auth/me`, поиск каталога, получение Lyrics, определение SoundCloud Widget URL, DI и автоматизированные тесты. Refresh access token, logout и отзыв сессий, пользовательская библиотека, история, плейлисты, расширение источников Playback и полноценный Web-плеер остаются отдельными задачами.
 
-- Начальная структура проекта.
-- Настройка TypeScript.
-- Инициализация Fastify.
-- Запуск HTTP-сервера.
-- Маршрут `GET /health`.
-- Команды сборки, запуска и проверки типов.
+## Правила работы с Git
 
-В разработке:
-
-- Конфигурация через переменные окружения.
-- Подключение к основному Liner API.
-- Автоматизированные тесты.
+- `main` — стабильная ветка; `develop` — основная ветка разработки.
+- `feature/*` — отдельные задачи; изменения в `develop` вносятся через Pull Request.
+- Сообщения коммитов оформляются в стиле Conventional Commits.

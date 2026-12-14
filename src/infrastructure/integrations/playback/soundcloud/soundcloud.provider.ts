@@ -1,21 +1,10 @@
-//Поставщик источников воспроизведения SoundCloud.
-
 import type { PlaybackProvider } from "../../../../application/interfaces/integrations/playback-provider.interface.js";
-
-import type { AudioPlayback } from "../../../../application/dto/playback.dto.js";
-
-//Контракт функции определения прямого аудиопотока.
-type ResolveSoundCloudStream = (
-  trackId: string,
-) => Promise<AudioPlayback | null>;
 
 //Проверяет формат идентификатора композиции SoundCloud.
 const SOUNDCLOUD_TRACK_ID_PATTERN = /^sc:[1-9][0-9]{0,19}$/;
 
 //Создаёт поставщика воспроизведения SoundCloud.
-export function createSoundCloudProvider(
-  resolveStream?: ResolveSoundCloudStream,
-): PlaybackProvider {
+export function createSoundCloudProvider(): PlaybackProvider {
   return {
     source: "soundcloud",
 
@@ -28,12 +17,6 @@ export function createSoundCloudProvider(
         return null;
       }
 
-      //Используем прямой аудиопоток при подключённом Resolver.
-      if (resolveStream) {
-        return resolveStream(input.trackId);
-      }
-
-      //Используем Widget при отсутствии прямой интеграции.
       const trackId = input.trackId.slice(3);
 
       const url = new URL("https://w.soundcloud.com/player/");

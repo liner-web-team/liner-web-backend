@@ -1,48 +1,81 @@
-// Интеграционные тесты политики CORS.
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+//Интеграционные тесты политики CORS.
 
-beforeEach(() => {
-  vi.stubEnv(
-    "CORS_ORIGIN",
-    "http://localhost:5173, https://web.notliner.lol",
-  );
-  vi.resetModules();
-});
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  vi,
+} from "vitest";
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.resetModules();
-});
+import type { FastifyInstance } from "fastify";
+
+//Создаёт приложение для группы тестов с общей конфигурацией CORS.
+function setupCorsApp(
+  corsOrigin: string,
+): () => FastifyInstance {
+  let app: FastifyInstance | undefined;
+
+  beforeAll(async () => {
+    vi.stubEnv("CORS_ORIGIN", corsOrigin);
+
+    vi.resetModules();
+
+    const { buildApp } = await import("../../src/app.js");
+
+    app = buildApp();
+
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  return () => {
+    if (!app) {
+      throw new Error("CORS test application is not initialized");
+    }
+
+    return app;
+  };
+}
 
 describe("CORS", () => {
-  it.each([
-    "http://localhost:5173",
-    "https://web.notliner.lol",
-  ])("allows configured origin: %s", async (origin) => {
-    const { buildApp } = await import("../../src/app.js");
-    const app = buildApp();
+  describe("Multiple configured origins", () => {
+    const getApp = setupCorsApp(
+      "http://localhost:5173, https://web.notliner.lol",
+    );
 
-    try {
-      const response = await app.inject({
+    it.each([
+      "http://localhost:5173",
+      "https://web.notliner.lol",
+    ])("allows configured origin: %s", async (origin) => {
+      const response = await getApp().inject({
         method: "GET",
         url: "/health",
         headers: { origin },
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.headers["access-control-allow-origin"]).toBe(origin);
-      expect(response.headers["access-control-allow-credentials"]).toBe("true");
-    } finally {
-      await app.close();
-    }
-  });
 
-  it("does not allow another browser origin", async () => {
-    const { buildApp } = await import("../../src/app.js");
-    const app = buildApp();
+      expect(
+        response.headers["access-control-allow-origin"],
+      ).toBe(origin);
 
-    try {
-      const response = await app.inject({
+      expect(
+        response.headers["access-control-allow-credentials"],
+      ).toBe("true");
+    });
+
+    it("does not allow another browser origin", async () => {
+      const response = await getApp().inject({
         method: "GET",
         url: "/health",
         headers: {
@@ -51,20 +84,50 @@ describe("CORS", () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.headers["access-control-allow-origin"]).toBeUndefined();
-    } finally {
-      await app.close();
-    }
+
+      expect(
+        response.headers["access-control-allow-origin"],
+      ).toBeUndefined();
+    });
+
+    it.each([
+      "http://localhost:5173",
+      "https://web.notliner.lol",
+    ])(
+      "allows authenticated preflight from: %s",
+      async (origin) => {
+        const response = await getApp().inject({
+          method: "OPTIONS",
+          url: "/auth/me",
+          headers: {
+            origin,
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "authorization",
+          },
+        });
+
+        expect(response.statusCode).toBe(204);
+
+        expect(
+          response.headers["access-control-allow-origin"],
+        ).toBe(origin);
+
+        expect(
+          response.headers["access-control-allow-credentials"],
+        ).toBe("true");
+
+        expect(
+          response.headers["access-control-allow-headers"],
+        ).toContain("authorization");
+      },
+    );
   });
 
-  it("supports a single configured origin", async () => {
-    vi.stubEnv("CORS_ORIGIN", "http://localhost:5173");
+  describe("Single configured origin", () => {
+    const getApp = setupCorsApp("http://localhost:5173");
 
-    const { buildApp } = await import("../../src/app.js");
-    const app = buildApp();
-
-    try {
-      const response = await app.inject({
+    it("supports a single configured origin", async () => {
+      const response = await getApp().inject({
         method: "GET",
         url: "/health",
         headers: {
@@ -73,22 +136,18 @@ describe("CORS", () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.headers["access-control-allow-origin"]).toBe(
-        "http://localhost:5173",
-      );
-    } finally {
-      await app.close();
-    }
+
+      expect(
+        response.headers["access-control-allow-origin"],
+      ).toBe("http://localhost:5173");
+    });
   });
 
-  it("does not enable CORS when origins are empty", async () => {
-    vi.stubEnv("CORS_ORIGIN", " , ");
+  describe("Empty configured origins", () => {
+    const getApp = setupCorsApp(" , ");
 
-    const { buildApp } = await import("../../src/app.js");
-    const app = buildApp();
-
-    try {
-      const response = await app.inject({
+    it("does not enable CORS when origins are empty", async () => {
+      const response = await getApp().inject({
         method: "GET",
         url: "/health",
         headers: {
@@ -97,38 +156,10 @@ describe("CORS", () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.headers["access-control-allow-origin"]).toBeUndefined();
-    } finally {
-      await app.close();
-    }
-  });
 
-  it.each([
-    "http://localhost:5173",
-    "https://web.notliner.lol",
-  ])("allows authenticated preflight from: %s", async (origin) => {
-    const { buildApp } = await import("../../src/app.js");
-    const app = buildApp();
-
-    try {
-      const response = await app.inject({
-        method: "OPTIONS",
-        url: "/auth/me",
-        headers: {
-          origin,
-          "access-control-request-method": "GET",
-          "access-control-request-headers": "authorization",
-        },
-      });
-
-      expect(response.statusCode).toBe(204);
-      expect(response.headers["access-control-allow-origin"]).toBe(origin);
-      expect(response.headers["access-control-allow-credentials"]).toBe("true");
-      expect(response.headers["access-control-allow-headers"]).toContain(
-        "authorization",
-      );
-    } finally {
-      await app.close();
-    }
+      expect(
+        response.headers["access-control-allow-origin"],
+      ).toBeUndefined();
+    });
   });
 });

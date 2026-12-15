@@ -1,177 +1,184 @@
-/**
- * Регистрация зависимостей приложения LINER Web Backend.
- *
- * Связывает прикладные интерфейсы с инфраструктурными
- * реализациями и внедряет зависимости в сервисы и контроллеры.
- *
- * Управляет жизненными циклами компонентов через Awilix.
- */
+//Регистрация зависимостей приложения LINER Web Backend и управление их жизненными циклами.
 
 import {
-    asClass,
+  asClass,
   asValue,
-    asFunction,
-    type NameAndRegistrationPair,
+  asFunction,
+  type NameAndRegistrationPair,
 } from "awilix";
 
-// Composition.
+//Composition.
 import type { AppDependencies } from "./app-dependencies.js";
 import type { DependencyContainer } from "./container.js";
 
-// Configuration.
+//Configuration.
 import { env } from "../config/env.js";
 
-// Infrastructure — HTTP-клиенты.
+//Infrastructure — HTTP-клиенты.
 import { createCatalogClient } from "../infrastructure/integrations/liner/catalog.client.js";
 import { createLyricsClient } from "../infrastructure/integrations/liner/lyrics.client.js";
 
-// Infrastructure — шлюзы интеграций.
+//Infrastructure — шлюзы интеграций.
 import { createCatalogGateway } from "../infrastructure/integrations/liner/catalog.gateway.js";
 import { createLyricsGateway } from "../infrastructure/integrations/liner/lyrics.gateway.js";
 
-// Infrastructure — репозитории.
+//Infrastructure — поставщики воспроизведения.
+import { createSoundCloudProvider } from "../infrastructure/integrations/playback/soundcloud/soundcloud.provider.js";
+
+//Infrastructure — репозитории.
 import { createAuthRepository } from "../infrastructure/repositories/auth.repository.js";
 import { createSessionRepository } from "../infrastructure/repositories/session.repository.js";
 
-// Infrastructure — сервисы безопасности.
+//Infrastructure — сервисы безопасности.
 import { Argon2PasswordHasher } from "../infrastructure/security/argon2-password-hasher.js";
 import { JwtAccessTokenService } from "../infrastructure/security/jwt-access-token.service.js";
 import { CryptoRefreshTokenService } from "../infrastructure/security/crypto-refresh-token.service.js";
 
-// Application — прикладные сервисы.
-import { createAuthService } from "../application/services/auth.service.js";
-import { createCatalogService } from "../application/services/catalog.service.js";
-import { createLyricsService } from "../application/services/lyrics.service.js";
+//Infrastructure — реализации прикладных сервисов.
+import { createAuthService } from "../infrastructure/services/auth.service.js";
+import { createCatalogService } from "../infrastructure/services/catalog.service.js";
+import { createLyricsService } from "../infrastructure/services/lyrics.service.js";
+import { createPlaybackService } from "../infrastructure/services/playback.service.js";
 
-// Presentation — HTTP-контроллеры.
+//Presentation — HTTP-контроллеры.
 import { AuthController } from "../presentation/controllers/auth.controller.js";
 import { CatalogController } from "../presentation/controllers/catalog.controller.js";
 import { LyricsController } from "../presentation/controllers/lyrics.controller.js";
+import { PlaybackController } from "../presentation/controllers/playback.controller.js";
 
 export function registerDependencies(
-    container: DependencyContainer,
+  container: DependencyContainer,
 ): void {
-    const registrations = {
-    // Настройки безопасности HTTP Cookie.
-    secureRefreshCookie: asValue(process.env.NODE_ENV === "production"),
+  const registrations = {
+    //Настройки безопасности HTTP Cookie.
+    secureRefreshCookie: asValue(
+      process.env.NODE_ENV === "production",
+    ),
 
-        // ==================================================
-        // INFRASTRUCTURE — HTTP-клиенты
-        // ==================================================
+    //Infrastructure — HTTP-клиенты.
 
-        catalogClient: asFunction(
-            () =>
-                createCatalogClient(
-                    env.linerCatalogApiBaseUrl,
-                    env.linerCatalogApiKey,
-                ),
-        ).singleton(),
+    catalogClient: asFunction(
+      () =>
+        createCatalogClient(
+          env.linerCatalogApiBaseUrl,
+          env.linerCatalogApiKey,
+        ),
+    ).singleton(),
 
-        lyricsClient: asFunction(
-            () =>
-                createLyricsClient(
-                    env.linerLyricsApiBaseUrl,
-                    env.linerLyricsApiKey,
-                ),
-        ).singleton(),
+    lyricsClient: asFunction(
+      () =>
+        createLyricsClient(
+          env.linerLyricsApiBaseUrl,
+          env.linerLyricsApiKey,
+        ),
+    ).singleton(),
 
-        // ==================================================
-        // INFRASTRUCTURE — шлюзы интеграций
-        // ==================================================
+    //Infrastructure — шлюзы интеграций.
 
-        catalogGateway: asFunction(
-            ({ catalogClient }: AppDependencies) =>
-                createCatalogGateway(catalogClient),
-        ).scoped(),
+    catalogGateway: asFunction(
+      ({ catalogClient }: AppDependencies) =>
+        createCatalogGateway(catalogClient),
+    ).scoped(),
 
-        lyricsGateway: asFunction(
-            ({ lyricsClient }: AppDependencies) =>
-                createLyricsGateway(lyricsClient),
-        ).scoped(),
+    lyricsGateway: asFunction(
+      ({ lyricsClient }: AppDependencies) =>
+        createLyricsGateway(lyricsClient),
+    ).scoped(),
 
-        // ==================================================
-        // INFRASTRUCTURE — репозитории
-        // ==================================================
+    //Infrastructure — поставщики воспроизведения.
 
-        authRepository: asFunction(({ db }: AppDependencies) => {
-            if (!db) {
-                throw new Error("Database is not initialized");
-            }
+    playbackProviders: asFunction(
+      () => [createSoundCloudProvider()],
+    ).singleton(),
 
-            return createAuthRepository(db);
-        }).scoped(),
+    //Infrastructure — репозитории.
 
-        sessionRepository: asFunction(({ db }: AppDependencies) => {
-            if (!db) {
-                throw new Error("Database is not initialized");
-            }
+    authRepository: asFunction(
+      ({ db }: AppDependencies) => {
+        if (!db) {
+          throw new Error("Database is not initialized");
+        }
 
-            return createSessionRepository(db);
-        }).scoped(),
+        return createAuthRepository(db);
+      },
+    ).scoped(),
 
-        // ==================================================
-        // INFRASTRUCTURE — сервисы безопасности
-        // ==================================================
+    sessionRepository: asFunction(
+      ({ db }: AppDependencies) => {
+        if (!db) {
+          throw new Error("Database is not initialized");
+        }
 
-        passwordHasher: asClass(
-            Argon2PasswordHasher,
-        ).singleton(),
+        return createSessionRepository(db);
+      },
+    ).scoped(),
 
-        accessTokenService: asFunction(
-            () => new JwtAccessTokenService(env.jwtSecret),
-        ).singleton(),
+    //Infrastructure — сервисы безопасности.
 
-        refreshTokenService: asClass(
-            CryptoRefreshTokenService,
-        ).singleton(),
+    passwordHasher: asClass(
+      Argon2PasswordHasher,
+    ).singleton(),
 
-        // ==================================================
-        // APPLICATION — прикладные сервисы
-        // ==================================================
+    accessTokenService: asFunction(
+      () => new JwtAccessTokenService(env.jwtSecret),
+    ).singleton(),
 
-        authService: asFunction(
-            ({
-                authRepository,
-                sessionRepository,
-                passwordHasher,
-                accessTokenService,
-                refreshTokenService,
-            }: AppDependencies) =>
-                createAuthService(
-                    authRepository,
-                    sessionRepository,
-                    passwordHasher,
-                    accessTokenService,
-                    refreshTokenService,
-                ),
-        ).scoped(),
+    refreshTokenService: asClass(
+      CryptoRefreshTokenService,
+    ).singleton(),
 
-        catalogService: asFunction(
-            ({ catalogGateway }: AppDependencies) =>
-                createCatalogService(catalogGateway),
-        ).scoped(),
+    //Infrastructure — прикладные сервисы.
 
-        lyricsService: asFunction(
-            ({ lyricsGateway }: AppDependencies) =>
-                createLyricsService(lyricsGateway),
-        ).scoped(),
+    authService: asFunction(
+      ({
+        authRepository,
+        sessionRepository,
+        passwordHasher,
+        accessTokenService,
+        refreshTokenService,
+      }: AppDependencies) =>
+        createAuthService(
+          authRepository,
+          sessionRepository,
+          passwordHasher,
+          accessTokenService,
+          refreshTokenService,
+        ),
+    ).scoped(),
 
-        // ==================================================
-        // PRESENTATION — HTTP-контроллеры
-        // ==================================================
+    catalogService: asFunction(
+      ({ catalogGateway }: AppDependencies) =>
+        createCatalogService(catalogGateway),
+    ).scoped(),
 
-        authController: asClass(
-            AuthController,
-        ).scoped(),
+    lyricsService: asFunction(
+      ({ lyricsGateway }: AppDependencies) =>
+        createLyricsService(lyricsGateway),
+    ).scoped(),
 
-        catalogController: asClass(
-            CatalogController,
-        ).scoped(),
+    playbackService: asFunction(
+      ({ playbackProviders }: AppDependencies) =>
+        createPlaybackService(playbackProviders),
+    ).scoped(),
 
-        lyricsController: asClass(
-            LyricsController,
-        ).scoped(),
-    } satisfies NameAndRegistrationPair<AppDependencies>;
+    //Presentation — HTTP-контроллеры.
 
-    container.register(registrations);
+    authController: asClass(
+      AuthController,
+    ).scoped(),
+
+    catalogController: asClass(
+      CatalogController,
+    ).scoped(),
+
+    lyricsController: asClass(
+      LyricsController,
+    ).scoped(),
+
+    playbackController: asClass(
+      PlaybackController,
+    ).scoped(),
+  } satisfies NameAndRegistrationPair<AppDependencies>;
+
+  container.register(registrations);
 }

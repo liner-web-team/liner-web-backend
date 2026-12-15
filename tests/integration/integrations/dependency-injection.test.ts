@@ -1,15 +1,13 @@
-/**
- * Интеграционные тесты контейнера зависимостей LINER.
- *
- * Проверяют создание контейнера, независимость приложений,
- * подключение базы данных и жизненный цикл Scoped
- * в рамках HTTP-запросов.
- */
+//Интеграционные тесты контейнера зависимостей LINER.
+//Проверяют регистрацию компонентов, независимость контейнеров
+//и жизненные циклы зависимостей приложения.
 
 import { afterEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "../../../src/app.js";
+
+import type { AppDependencies } from "../../../src/composition/app-dependencies.js";
 
 describe("Dependency Injection", () => {
   const apps: FastifyInstance[] = [];
@@ -39,7 +37,9 @@ describe("Dependency Injection", () => {
       secondApp.ready(),
     ]);
 
-    expect(firstApp.diContainer).not.toBe(secondApp.diContainer);
+    expect(firstApp.diContainer).not.toBe(
+      secondApp.diContainer,
+    );
   });
 
   it("works without a database connection", async () => {
@@ -72,14 +72,14 @@ describe("Dependency Injection", () => {
     expect(resolvedDb).toBe(mockDb);
   });
 
-  // Проверяет жизненный цикл контроллера в Request Scope.
+  //Проверяет жизненный цикл контроллера в Request Scope.
   it("reuses scoped controllers within a request and isolates them between requests", async () => {
     const app = buildApp({}, { enableDatabase: false });
     apps.push(app);
 
     const instances: unknown[] = [];
 
-    // Временный маршрут, существующий только в этом тесте.
+    //Временный маршрут для проверки Request Scope.
     app.get("/__test/di-scope", async (request) => {
       const firstController =
         request.diScope.resolve("catalogController");
@@ -107,7 +107,6 @@ describe("Dependency Injection", () => {
     expect(firstResponse.statusCode).toBe(200);
     expect(secondResponse.statusCode).toBe(200);
 
-    // Внутри каждого запроса используется один экземпляр.
     expect(firstResponse.json()).toEqual({
       sameInstance: true,
     });
@@ -116,8 +115,143 @@ describe("Dependency Injection", () => {
       sameInstance: true,
     });
 
-    // Разные запросы получают разные экземпляры.
     expect(instances).toHaveLength(2);
     expect(instances[0] === instances[1]).toBe(false);
+  });
+
+  //Проверяет регистрацию SoundCloud и жизненный цикл Singleton.
+  it("registers singleton playback providers independently for each application", async () => {
+    const firstApp = buildApp({}, { enableDatabase: false });
+    const secondApp = buildApp({}, { enableDatabase: false });
+
+    apps.push(firstApp, secondApp);
+
+    await Promise.all([
+      firstApp.ready(),
+      secondApp.ready(),
+    ]);
+
+    const firstProviders =
+      firstApp.diContainer.resolve<
+        AppDependencies["playbackProviders"]
+      >("playbackProviders");
+
+    const repeatedProviders =
+      firstApp.diContainer.resolve<
+        AppDependencies["playbackProviders"]
+      >("playbackProviders");
+
+    const secondProviders =
+      secondApp.diContainer.resolve<
+        AppDependencies["playbackProviders"]
+      >("playbackProviders");
+
+    const soundCloudProvider = firstProviders.find(
+      (provider) => provider.source === "soundcloud",
+    );
+
+    expect(soundCloudProvider).toBeDefined();
+
+    expect(
+      soundCloudProvider?.supports("sc:2080701555"),
+    ).toBe(true);
+
+    //Один контейнер использует общий набор поставщиков.
+    expect(firstProviders === repeatedProviders).toBe(true);
+
+    //Разные приложения имеют независимые наборы поставщиков.
+    expect(firstProviders === secondProviders).toBe(false);
+  });
+
+  //Проверяет жизненные циклы компонентов Playback в HTTP-запросах.
+  it("shares playback providers and isolates scoped playback components between requests", async () => {
+    const app = buildApp({}, { enableDatabase: false });
+    apps.push(app);
+
+    const instances: Pick<
+      AppDependencies,
+      "playbackProviders" | "playbackService" | "playbackController"
+    >[] = [];
+
+    app.get("/__test/playback-di-scope", async (request) => {
+      const playbackProviders =
+        request.diScope.resolve<
+          AppDependencies["playbackProviders"]
+        >("playbackProviders");
+
+      const playbackService =
+        request.diScope.resolve<
+          AppDependencies["playbackService"]
+        >("playbackService");
+
+      const playbackController =
+        request.diScope.resolve<
+          AppDependencies["playbackController"]
+        >("playbackController");
+
+      instances.push({
+        playbackProviders,
+        playbackService,
+        playbackController,
+      });
+
+      return {
+        sameProviders:
+          playbackProviders ===
+          request.diScope.resolve("playbackProviders"),
+
+        sameService:
+          playbackService ===
+          request.diScope.resolve("playbackService"),
+
+        sameController:
+          playbackController ===
+          request.diScope.resolve("playbackController"),
+      };
+    });
+
+    const firstResponse = await app.inject({
+      method: "GET",
+      url: "/__test/playback-di-scope",
+    });
+
+    const secondResponse = await app.inject({
+      method: "GET",
+      url: "/__test/playback-di-scope",
+    });
+
+    expect(firstResponse.statusCode).toBe(200);
+    expect(secondResponse.statusCode).toBe(200);
+
+    const expectedResponse = {
+      sameProviders: true,
+      sameService: true,
+      sameController: true,
+    };
+
+    expect(firstResponse.json()).toEqual(expectedResponse);
+    expect(secondResponse.json()).toEqual(expectedResponse);
+
+    expect(instances).toHaveLength(2);
+
+    const [first, second] = instances;
+
+    if (!first || !second) {
+      throw new Error("Playback instances are missing");
+    }
+
+    //Singleton используется во всех запросах приложения.
+    expect(
+      first.playbackProviders === second.playbackProviders,
+    ).toBe(true);
+
+    //Scoped создаётся отдельно для каждого запроса.
+    expect(
+      first.playbackService === second.playbackService,
+    ).toBe(false);
+
+    expect(
+      first.playbackController === second.playbackController,
+    ).toBe(false);
   });
 });

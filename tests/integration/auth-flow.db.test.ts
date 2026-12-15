@@ -26,7 +26,9 @@ describe("Auth flow with Neon PostgreSQL", () => {
       const username = `auth_${testId.slice(0, 12)}`;
       const password = `Test-${randomUUID()}`;
 
-      try {
+      try {//Дожидаемся полной инициализации приложения.
+        await app.ready();
+
         const registration = await app.inject({
           method: "POST",
           url: "/auth/register",

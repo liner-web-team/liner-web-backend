@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { createCatalogService } from "../../../src/application/services/catalog.service.js";
+import { createCatalogService } from "../../../src/infrastructure/services/catalog.service.js";
 
 import type { CatalogGateway } from "../../../src/application/interfaces/integrations/catalog-gateway.interface.js";
 

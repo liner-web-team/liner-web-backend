@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { createLyricsService } from "../../../src/application/services/lyrics.service.js";
+import { createLyricsService } from "../../../src/infrastructure/services/lyrics.service.js";
 
 import type { LyricsGateway } from "../../../src/application/interfaces/integrations/lyrics-gateway.interface.js";
 

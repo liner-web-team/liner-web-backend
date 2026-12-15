@@ -1,23 +1,17 @@
-/**
- * Контроллер музыкального каталога LINER.
- * Принимает HTTP-запросы, получает подтверждённый userId
- * и передаёт параметры поиска в CatalogService.
- */
+
+//HTTP-контроллер музыкального каталога LINER.
 
 import type { FastifyRequest } from "fastify";
 
 import type { CatalogSearchQuery } from "../dto/catalog.dto.js";
 
-import type { createCatalogService } from "../../application/services/catalog.service.js";
+import type { CatalogService } from "../../application/interfaces/services/catalog-service.interface.js";
 
 import { AppError } from "../errors/app-error.js";
 
-// Зависимости, необходимые контроллеру каталога.
+//Зависимости, необходимые контроллеру каталога.
 interface CatalogControllerDependencies {
-  catalogService: Pick<
-    ReturnType<typeof createCatalogService>,
-    "search"
-  >;
+  catalogService: Pick<CatalogService, "search">;
 }
 
 export class CatalogController {
@@ -25,6 +19,7 @@ export class CatalogController {
     private readonly dependencies: CatalogControllerDependencies,
   ) {}
 
+  //Обрабатывает HTTP-запрос поиска музыки.
   async search(
     request: FastifyRequest<{
       Querystring: CatalogSearchQuery;

@@ -1,14 +1,7 @@
-/**
- * Архитектурный тест LINER Web Backend.
- *
- * Контролирует соблюдение Dependency Rule
- * и независимость архитектурных слоёв.
- *
- * Использует TypeScript AST для анализа импортов
- * без запуска приложения и подключения внешних сервисов.
- */
 
-import { readdirSync, readFileSync } from "node:fs";
+//Архитектурные тесты LINER Web Backend для контроля Dependency Rule и независимости слоёв.
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,7 +12,7 @@ const sourceRoot = fileURLToPath(
   new URL("../../src/", import.meta.url),
 );
 
-// Допустимые направления внутренних зависимостей.
+//Допустимые направления внутренних зависимостей.
 const allowedDependencies: Record<string, readonly string[]> = {
   domain: ["domain"],
 
@@ -49,7 +42,7 @@ const allowedDependencies: Record<string, readonly string[]> = {
   config: ["config"],
 };
 
-// Рекурсивно получает TypeScript-файлы.
+//Рекурсивно получает TypeScript-файлы.
 function getTypeScriptFiles(directory: string): string[] {
   return readdirSync(directory, {
     withFileTypes: true,
@@ -66,12 +59,12 @@ function getTypeScriptFiles(directory: string): string[] {
   });
 }
 
-// Определяет архитектурный слой файла.
+//Определяет архитектурный слой файла.
 function getLayer(file: string): string {
   return relative(sourceRoot, file).split(sep)[0] ?? "";
 }
 
-// Извлекает зависимости через синтаксическое дерево TypeScript.
+//Извлекает зависимости через синтаксическое дерево TypeScript.
 function getImports(file: string): string[] {
   const sourceFile = ts.createSourceFile(
     file,
@@ -89,7 +82,7 @@ function getImports(file: string): string[] {
   }
 
   function visit(node: ts.Node): void {
-    // Статические импорты и реэкспорты.
+    //Статические импорты и реэкспорты.
     if (
       ts.isImportDeclaration(node) ||
       ts.isExportDeclaration(node)
@@ -97,7 +90,7 @@ function getImports(file: string): string[] {
       addImport(node.moduleSpecifier);
     }
 
-    // TypeScript import("module").Type.
+    //TypeScript import("module").Type.
     if (
       ts.isImportTypeNode(node) &&
       ts.isLiteralTypeNode(node.argument)
@@ -105,7 +98,7 @@ function getImports(file: string): string[] {
       addImport(node.argument.literal);
     }
 
-    // Динамические import() и require().
+    //Динамические import() и require().
     if (ts.isCallExpression(node)) {
       if (
         node.expression.kind === ts.SyntaxKind.ImportKeyword ||
@@ -127,6 +120,7 @@ function getImports(file: string): string[] {
 }
 
 describe("Clean Architecture", () => {
+  //Проверяет соблюдение направлений архитектурных зависимостей.
   it("respects architectural dependency rules", () => {
     const violations: string[] = [];
 
@@ -139,7 +133,7 @@ describe("Clean Architecture", () => {
 
       const fileName = relative(sourceRoot, file);
 
-      // Точки сборки и запуска приложения.
+      //Точки сборки и запуска приложения.
       if (sourceLayer === "app.ts" || sourceLayer === "server.ts") {
         continue;
       }
@@ -153,7 +147,7 @@ describe("Clean Architecture", () => {
       }
 
       for (const imported of getImports(file)) {
-        // Проверяем внутренние зависимости проекта.
+        //Проверяем внутренние зависимости проекта.
         if (imported.startsWith(".")) {
           const targetFile = resolve(dirname(file), imported);
           const targetLayer = getLayer(targetFile);
@@ -167,7 +161,7 @@ describe("Clean Architecture", () => {
           continue;
         }
 
-        // Внутренние слои не зависят от сторонних библиотек.
+        //Внутренние слои не зависят от сторонних библиотек.
         if (
           sourceLayer === "domain" ||
           sourceLayer === "application"
@@ -177,7 +171,7 @@ describe("Clean Architecture", () => {
           );
         }
 
-        // DI-контейнер используется только в Composition Root.
+        //DI-контейнер используется только в Composition Root.
         if (
           sourceLayer === "presentation" ||
           sourceLayer === "infrastructure"
@@ -197,5 +191,16 @@ describe("Clean Architecture", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  //Контролирует отсутствие старой директории реализаций сервисов в Application.
+  it("does not allow a services directory in Application", () => {
+    const applicationServices = resolve(
+      sourceRoot,
+      "application",
+      "services",
+    );
+
+    expect(existsSync(applicationServices)).toBe(false);
   });
 });

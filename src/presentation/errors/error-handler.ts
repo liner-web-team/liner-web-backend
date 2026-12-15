@@ -1,8 +1,4 @@
-/**
- * Централизованный обработчик ошибок HTTP.
- * Преобразует прикладные ошибки
- * в безопасные HTTP-ответы.
- */
+//Централизованный обработчик прикладных и HTTP-ошибок.
 
 import type {
   FastifyError,
@@ -18,7 +14,13 @@ import { AuthError } from "../../application/errors/auth.error.js";
 import { UpstreamError } from "../../application/errors/upstream.error.js";
 import { LyricsError } from "../../application/errors/lyrics.error.js";
 
-// Преобразование ошибок авторизации в HTTP-статусы.
+import {
+  PlaybackNotFoundError,
+  PlaybackUnsupportedError,
+  PlaybackUnavailableError,
+} from "../../application/errors/playback.error.js";
+
+//Преобразование ошибок авторизации в HTTP-статусы.
 const authErrorStatusCodes = {
   INVALID_CREDENTIALS: 401,
   INVALID_ACCESS_TOKEN: 401,
@@ -26,14 +28,14 @@ const authErrorStatusCodes = {
   ACCOUNT_ALREADY_EXISTS: 409,
 } as const;
 
-// Преобразование ошибок внешних интеграций в HTTP-статусы.
+//Преобразование ошибок внешних интеграций в HTTP-статусы.
 const upstreamErrorStatusCodes = {
   UPSTREAM_TIMEOUT: 504,
   RATE_LIMITED: 429,
   UPSTREAM_ERROR: 502,
 } as const;
 
-// Преобразование ошибок получения текстов песен в HTTP-статусы.
+//Преобразование ошибок получения текстов песен в HTTP-статусы.
 const lyricsErrorStatusCodes = {
   LYRICS_NOT_FOUND: 404,
   LYRICS_INSTRUMENTAL: 404,
@@ -72,6 +74,33 @@ export function errorHandler(
     reply.code(statusCode).send({
       statusCode,
       code: error.code,
+      message: error.message,
+    } satisfies ErrorResponse);
+
+    return;
+  }
+
+  //Обработка прикладных ошибок воспроизведения.
+  if (
+    error instanceof PlaybackNotFoundError ||
+    error instanceof PlaybackUnsupportedError ||
+    error instanceof PlaybackUnavailableError
+  ) {
+    const { statusCode, code } =
+      error instanceof PlaybackNotFoundError
+        ? { statusCode: 404, code: "PLAYBACK_NOT_FOUND" }
+        : error instanceof PlaybackUnsupportedError
+          ? { statusCode: 422, code: "PLAYBACK_UNSUPPORTED" }
+          : { statusCode: 503, code: "PLAYBACK_UNAVAILABLE" };
+
+    request.log.warn(
+      { code, statusCode },
+      "Playback error",
+    );
+
+    reply.code(statusCode).send({
+      statusCode,
+      code,
       message: error.message,
     } satisfies ErrorResponse);
 

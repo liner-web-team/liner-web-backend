@@ -1,9 +1,5 @@
-/**
- * HTTP-контроллер регистрации и аутентификации LINER.
- *
- * Передаёт входные данные в прикладной сервис,
- * устанавливает refresh cookie и формирует HTTP-ответ.
- */
+
+//HTTP-контроллер регистрации и аутентификации LINER.
 
 import type { FastifyRequest, FastifyReply } from "fastify";
 
@@ -12,16 +8,13 @@ import type {
   RegisterInput,
 } from "../../application/dto/auth.dto.js";
 
+import type { AuthService } from "../../application/interfaces/services/auth-service.interface.js";
+
 import type { SessionResponse } from "../dto/auth.dto.js";
 
-import type { createAuthService } from "../../application/services/auth.service.js";
-
-// Зависимости, необходимые контроллеру авторизации.
+//Зависимости, необходимые контроллеру авторизации.
 interface AuthControllerDependencies {
-  authService: Pick<
-    ReturnType<typeof createAuthService>,
-    "login" | "register"
-  >;
+  authService: Pick<AuthService, "login" | "register">;
 
   secureRefreshCookie: boolean;
 }
@@ -31,6 +24,7 @@ export class AuthController {
     private readonly dependencies: AuthControllerDependencies,
   ) {}
 
+  //Выполняет аутентификацию пользователя.
   async login(
     request: FastifyRequest<{ Body: LoginInput }>,
     reply: FastifyReply,
@@ -58,6 +52,7 @@ export class AuthController {
     return reply.code(200).send(response);
   }
 
+  //Выполняет регистрацию пользователя.
   async register(
     request: FastifyRequest<{ Body: RegisterInput }>,
     reply: FastifyReply,

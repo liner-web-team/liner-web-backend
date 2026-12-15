@@ -1,17 +1,19 @@
-// Сервис регистрации, аутентификации и управления
-// пользовательскими сессиями LINER.
 
-import type { LoginInput, RegisterInput } from "../dto/auth.dto.js";
+//Сервис регистрации, аутентификации и управления пользовательскими сессиями LINER.
 
-import type { AuthRepository } from "../interfaces/repositories/auth-repository.interface.js";
-import type { SessionRepository } from "../interfaces/repositories/session-repository.interface.js";
+import type { LoginInput, RegisterInput } from "../../application/dto/auth.dto.js";
 
-import type { PasswordHasher } from "../interfaces/security/password-hasher.interface.js";
-import type { AccessTokenService } from "../interfaces/security/access-token-service.interface.js";
-import type { RefreshTokenService } from "../interfaces/security/refresh-token-service.interface.js";
+import type { AuthService } from "../../application/interfaces/services/auth-service.interface.js";
 
-import { AccountAlreadyExistsError } from "../errors/account-already-exists.error.js";
-import { AuthError } from "../errors/auth.error.js";
+import type { AuthRepository } from "../../application/interfaces/repositories/auth-repository.interface.js";
+import type { SessionRepository } from "../../application/interfaces/repositories/session-repository.interface.js";
+
+import type { PasswordHasher } from "../../application/interfaces/security/password-hasher.interface.js";
+import type { AccessTokenService } from "../../application/interfaces/security/access-token-service.interface.js";
+import type { RefreshTokenService } from "../../application/interfaces/security/refresh-token-service.interface.js";
+
+import { AccountAlreadyExistsError } from "../../application/errors/account-already-exists.error.js";
+import { AuthError } from "../../application/errors/auth.error.js";
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -21,9 +23,9 @@ export function createAuthService(
   passwordHasher: PasswordHasher,
   accessTokenService: AccessTokenService,
   refreshTokenService: RefreshTokenService,
-) {
+): AuthService {
   return {
-    // Проверяет учётные данные пользователя.
+    //Проверяет учётные данные пользователя.
     async validateCredentials(input: LoginInput) {
       const user = await authRepository.findByEmail(input.email);
 
@@ -49,7 +51,7 @@ export function createAuthService(
       return { userId: user.id };
     },
 
-    // Создаёт refresh-токен и сохраняет пользовательскую сессию.
+    //Создаёт refresh-токен и сохраняет пользовательскую сессию.
     async createRefreshSession(userId: string) {
       const refreshToken = refreshTokenService.generate();
 
@@ -68,17 +70,17 @@ export function createAuthService(
       return { refreshToken, expiresAt };
     },
 
-    // Создаёт токен доступа.
+    //Создаёт токен доступа.
     async createAccessToken(userId: string) {
       return accessTokenService.createAccessToken(userId);
     },
 
-    // Проверяет токен доступа.
+    //Проверяет токен доступа.
     async verifyAccessToken(accessToken: string) {
       return accessTokenService.verifyAccessToken(accessToken);
     },
 
-    // Выполняет сценарий аутентификации пользователя.
+    //Выполняет сценарий аутентификации пользователя.
     async login(input: LoginInput) {
       const { userId } = await this.validateCredentials(input);
 
@@ -97,7 +99,7 @@ export function createAuthService(
       };
     },
 
-    // Выполняет сценарий регистрации пользователя.
+    //Выполняет сценарий регистрации пользователя.
     async register(input: RegisterInput) {
       if (input.password.length < 8 || input.password.length > 256) {
         throw new AuthError(

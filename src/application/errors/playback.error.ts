@@ -1,4 +1,8 @@
-//Ошибка отсутствия доступного источника воспроизведения.
+/**
+ * Прикладные ошибки модуля воспроизведения.
+ */
+
+// Ошибка отсутствия доступного источника воспроизведения.
 export class PlaybackNotFoundError extends Error {
   constructor(trackId: string) {
     super(`Playback source not found for track: ${trackId}`);
@@ -6,7 +10,7 @@ export class PlaybackNotFoundError extends Error {
   }
 }
 
-//Ошибка неподдерживаемого источника воспроизведения.
+// Ошибка неподдерживаемого источника воспроизведения.
 export class PlaybackUnsupportedError extends Error {
   constructor(trackId: string) {
     super(`Playback is not supported for track: ${trackId}`);
@@ -14,10 +18,26 @@ export class PlaybackUnsupportedError extends Error {
   }
 }
 
-//Ошибка временной недоступности источника воспроизведения.
+// Ошибка временной недоступности источника воспроизведения.
 export class PlaybackUnavailableError extends Error {
   constructor() {
     super("Playback source is temporarily unavailable");
     this.name = "PlaybackUnavailableError";
+  }
+}
+
+// Ошибка несоответствия идентификатора композиции её снимку.
+export class PlaybackTrackMismatchError extends Error {
+  constructor() {
+    super("Track snapshot does not match the track ID");
+    this.name = "PlaybackTrackMismatchError";
+  }
+}
+
+// Ошибка некорректных параметров события воспроизведения.
+export class InvalidPlaybackEventError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidPlaybackEventError";
   }
 }

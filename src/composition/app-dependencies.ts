@@ -8,6 +8,7 @@ import type { createDatabase } from "../infrastructure/database/postgres.connect
 //Application — интерфейсы репозиториев.
 import type { AuthRepository } from "../application/interfaces/repositories/auth-repository.interface.js";
 import type { SessionRepository } from "../application/interfaces/repositories/session-repository.interface.js";
+import type { PlaybackEventRepository } from "../application/interfaces/repositories/playback-event-repository.interface.js";
 
 //Application — интерфейсы интеграций.
 import type { CatalogGateway } from "../application/interfaces/integrations/catalog-gateway.interface.js";
@@ -24,12 +25,15 @@ import type { AuthService } from "../application/interfaces/services/auth-servic
 import type { CatalogService } from "../application/interfaces/services/catalog-service.interface.js";
 import type { LyricsService } from "../application/interfaces/services/lyrics-service.interface.js";
 import type { PlaybackService } from "../application/interfaces/services/playback-service.interface.js";
+import type { PlaybackEventService } from "../application/interfaces/services/playback-event-service.interface.js";
 
 //Presentation — HTTP-контроллеры.
 import type { AuthController } from "../presentation/controllers/auth.controller.js";
 import type { CatalogController } from "../presentation/controllers/catalog.controller.js";
 import type { LyricsController } from "../presentation/controllers/lyrics.controller.js";
 import type { PlaybackController } from "../presentation/controllers/playback.controller.js";
+
+
 
 export interface AppDependencies {
   //Настройки безопасности HTTP Cookie.
@@ -52,6 +56,7 @@ export interface AppDependencies {
   //Репозитории.
   authRepository: AuthRepository;
   sessionRepository: SessionRepository;
+  playbackEventRepository: PlaybackEventRepository;
 
   //Сервисы безопасности.
   passwordHasher: PasswordHasher;
@@ -63,6 +68,7 @@ export interface AppDependencies {
   catalogService: CatalogService;
   lyricsService: LyricsService;
   playbackService: PlaybackService;
+  playbackEventService: PlaybackEventService;
 
   //HTTP-контроллеры.
   authController: AuthController;

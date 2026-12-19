@@ -5,7 +5,7 @@
  * обработка результатов поиска и ошибок.
  */
 
-import type { AxiosInstance } from "axios";
+import { AxiosError, type AxiosInstance } from "axios";
 import { describe, expect, it, vi } from "vitest";
 
 import { createCatalogGateway } from "../../../../src/infrastructure/integrations/liner/catalog.gateway.js";
@@ -244,5 +244,74 @@ describe("CatalogService", () => {
       durationMs: null,
       album: null,
     });
+  });
+});
+
+
+describe("CatalogGateway.getTrackById", () => {
+  it("requests YouTube track details with the user ID", async () => {
+    const track = { id: "dQw4w9WgXcQ", title: "Track", artists: [{ name: "Artist" }], durationMs: 200000 };
+    const { get, service } = createTestService(track);
+    expect(await service.getTrackById(track.id, "user-123")).toEqual(track);
+    expect(get).toHaveBeenCalledWith("/v1/catalog/tracks/dQw4w9WgXcQ", {
+      headers: { "x-liner-user-id": "user-123" },
+    });
+  });
+
+  it("encodes the SoundCloud ID in the request path", async () => {
+    const track = { id: "sc:123", title: "Track", artists: [{ name: "Artist" }] };
+    const { get, service } = createTestService(track);
+    expect(await service.getTrackById(track.id, "user-456")).toEqual(track);
+    expect(get).toHaveBeenCalledWith("/v1/catalog/tracks/sc%3A123", {
+      headers: { "x-liner-user-id": "user-456" },
+    });
+  });
+
+  it("omits nullable metadata", async () => {
+    const { service } = createTestService({
+      id: "sc:123", title: "Track", artists: [{ id: null, name: "Artist" }],
+      durationMs: null, album: null, cover: null, explicit: false,
+    });
+    expect(await service.getTrackById("sc:123", "user-123")).toEqual({
+      id: "sc:123", title: "Track", artists: [{ name: "Artist" }], explicit: false,
+    });
+  });
+
+  it("preserves available metadata", async () => {
+    const track = {
+      id: "sc:123", title: "Track", artists: [{ id: "artist-1", name: "Artist" }],
+      durationMs: 180000, album: { id: "album-1", title: "Album" },
+      cover: { url: "https://example.com/cover.jpg", width: 500, height: 500 }, explicit: true,
+    };
+    const { service } = createTestService(track);
+    expect(await service.getTrackById(track.id, "user-123")).toEqual(track);
+  });
+
+  it("maps upstream timeouts", async () => {
+    const { get, service } = createTestService(null);
+    get.mockRejectedValueOnce(new AxiosError("Timeout", "ECONNABORTED"));
+    await expect(service.getTrackById("sc:123", "user-123"))
+      .rejects.toThrow("Upstream service timed out");
+  });
+
+  it("maps upstream service unavailability", async () => {
+    const { get, service } = createTestService(null);
+    get.mockRejectedValueOnce(Object.assign(new AxiosError("Unavailable"), {
+      response: { status: 503, headers: {} },
+    }));
+    await expect(service.getTrackById("sc:123", "user-123"))
+      .rejects.toThrow("Upstream service unavailable");
+  });
+  it("maps missing tracks to TRACK_NOT_FOUND", async () => {
+    const { get, service } = createTestService(null);
+    get.mockRejectedValueOnce(Object.assign(new AxiosError("Not found"), {
+      response: { status: 404, headers: {}, data: { code: "TRACK_NOT_FOUND" } },
+    }));
+    await expect(service.getTrackById("sc:123", "user-123"))
+      .rejects.toMatchObject({
+        name: "UpstreamError",
+        code: "TRACK_NOT_FOUND",
+        message: "Track not found in catalog",
+      });
   });
 });

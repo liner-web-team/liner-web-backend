@@ -5,6 +5,7 @@ import type {
   SearchResponse,
   SearchType,
 } from "../../dto/catalog.dto.js";
+import type { Track } from "../../../domain/entities/track.entity.js";
 
 export interface CatalogService {
   //Выполняет поиск в музыкальном каталоге.
@@ -13,4 +14,9 @@ export interface CatalogService {
     type: SearchType,
     userId: string,
   ): Promise<SearchResponse>;
+
+  getTrackById(
+    trackId: string,
+    userId: string,
+  ): Promise<Track>;
 }

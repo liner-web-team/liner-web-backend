@@ -9,11 +9,17 @@ import type { CatalogGateway } from "../../../application/interfaces/integration
 
 import type { SearchResult } from "../../../application/dto/catalog.dto.js";
 
-import type { ApiSearchResponse } from "./dto/catalog.api.dto.js";
+import type {
+  ApiSearchResponse,
+  ApiCatalogTrackDetails,
+} from "./dto/catalog.api.dto.js";
 
 import { createLinerRequestConfig } from "./request-context.js";
 import { mapCatalogTrack } from "../../mappers/track.mapper.js";
 import { mapUpstreamError } from "./upstream-error.mapper.js";
+import { isAxiosError } from "axios";
+
+import { UpstreamError } from "../../../application/errors/upstream.error.js";
 
 export function createCatalogGateway(
   catalogClient: AxiosInstance,
@@ -51,6 +57,32 @@ export function createCatalogGateway(
           ),
         };
       } catch (error: unknown) {
+        throw mapUpstreamError(error);
+      }
+    },
+    // Получает метаданные композиции по её идентификатору.
+    async getTrackById(trackId, userId) {
+      try {
+        const response =
+          await catalogClient.get<ApiCatalogTrackDetails>(
+            `/v1/catalog/tracks/${encodeURIComponent(trackId)}`,
+            createLinerRequestConfig(userId),
+          );
+
+        return mapCatalogTrack(response.data);
+      } catch (error) {
+        // Обрабатываем отсутствие композиции в каталоге.
+        if (
+          isAxiosError(error) &&
+          error.response?.status === 404
+        ) {
+          throw new UpstreamError(
+            "Track not found in catalog",
+            "TRACK_NOT_FOUND",
+          );
+        }
+
+        // Остальные ошибки обрабатываем общим маппером.
         throw mapUpstreamError(error);
       }
     },

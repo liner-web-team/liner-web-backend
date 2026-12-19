@@ -4,7 +4,8 @@
 export type UpstreamErrorCode =
   | "UPSTREAM_TIMEOUT"
   | "RATE_LIMITED"
-  | "UPSTREAM_ERROR";
+  | "UPSTREAM_ERROR"
+  | "TRACK_NOT_FOUND";
 
 export class UpstreamError extends Error {
   constructor(

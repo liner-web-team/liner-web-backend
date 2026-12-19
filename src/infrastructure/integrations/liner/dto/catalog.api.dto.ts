@@ -134,3 +134,9 @@ export interface ApiRadioTrack {
 export interface ApiRadioResponse {
   items: ApiRadioTrack[];
 }
+
+// Ответ внешнего Catalog API при получении трека по ID.
+export interface ApiCatalogTrackDetails extends ApiTrack {
+  durationMs: number | null;
+  releaseDate?: string;
+}

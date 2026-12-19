@@ -28,6 +28,7 @@ import { createSoundCloudProvider } from "../infrastructure/integrations/playbac
 //Infrastructure — репозитории.
 import { createAuthRepository } from "../infrastructure/repositories/auth.repository.js";
 import { createSessionRepository } from "../infrastructure/repositories/session.repository.js";
+import { createPlaybackEventRepository } from "../infrastructure/repositories/playback-event.repository.js";
 
 //Infrastructure — сервисы безопасности.
 import { Argon2PasswordHasher } from "../infrastructure/security/argon2-password-hasher.js";
@@ -39,6 +40,7 @@ import { createAuthService } from "../infrastructure/services/auth.service.js";
 import { createCatalogService } from "../infrastructure/services/catalog.service.js";
 import { createLyricsService } from "../infrastructure/services/lyrics.service.js";
 import { createPlaybackService } from "../infrastructure/services/playback.service.js";
+import { createPlaybackEventService } from "../infrastructure/services/playback-event.service.js";
 
 //Presentation — HTTP-контроллеры.
 import { AuthController } from "../presentation/controllers/auth.controller.js";
@@ -113,6 +115,16 @@ export function registerDependencies(
       },
     ).scoped(),
 
+    playbackEventRepository: asFunction(
+      ({ db }: AppDependencies) => {
+        if (!db) {
+          throw new Error("Database is not initialized");
+        }
+
+        return createPlaybackEventRepository(db);
+      },
+    ).scoped(),
+
     //Infrastructure — сервисы безопасности.
 
     passwordHasher: asClass(
@@ -159,6 +171,17 @@ export function registerDependencies(
     playbackService: asFunction(
       ({ playbackProviders }: AppDependencies) =>
         createPlaybackService(playbackProviders),
+    ).scoped(),
+
+    playbackEventService: asFunction(
+      ({
+        playbackEventRepository,
+        catalogService,
+      }: AppDependencies) =>
+        createPlaybackEventService(
+          playbackEventRepository,
+          catalogService,
+        ),
     ).scoped(),
 
     //Presentation — HTTP-контроллеры.

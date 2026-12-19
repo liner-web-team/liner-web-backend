@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
+import { asValue } from "awilix";
 
 import { buildApp } from "../../../src/app.js";
 
@@ -252,6 +253,112 @@ describe("Dependency Injection", () => {
 
     expect(
       first.playbackController === second.playbackController,
+    ).toBe(false);
+  });
+
+  // Проверяет изоляцию компонентов записи событий между HTTP-запросами.
+  it("reuses playback event components within a request and isolates them between requests", async () => {
+    const app = buildApp({}, {
+      database: {} as FastifyInstance["db"],
+    });
+    apps.push(app);
+
+    const instances: Pick<
+      AppDependencies,
+      "playbackEventController" | "playbackEventService" | "playbackEventRepository"
+    >[] = [];
+
+    // Разрешает компоненты в текущем Request Scope.
+    app.get("/__test/playback-event-di-scope", async (request) => {
+      const playbackEventController = request.diScope.resolve<
+        AppDependencies["playbackEventController"]
+      >("playbackEventController");
+      const playbackEventService = request.diScope.resolve<
+        AppDependencies["playbackEventService"]
+      >("playbackEventService");
+      const playbackEventRepository = request.diScope.resolve<
+        AppDependencies["playbackEventRepository"]
+      >("playbackEventRepository");
+
+      instances.push({
+        playbackEventController,
+        playbackEventService,
+        playbackEventRepository,
+      });
+
+      return {
+        sameController: playbackEventController ===
+          request.diScope.resolve("playbackEventController"),
+        sameService: playbackEventService ===
+          request.diScope.resolve("playbackEventService"),
+        sameRepository: playbackEventRepository ===
+          request.diScope.resolve("playbackEventRepository"),
+      };
+    });
+
+    // Изолирует внешний Catalog от проверки жизненных циклов Playback Event.
+    await app.ready();
+    const catalogService: AppDependencies["catalogService"] = {
+      // Запрещает непредусмотренный поиск в Catalog.
+      async search() {
+        throw new Error("Unexpected Catalog search in DI test");
+      },
+      // Запрещает непредусмотренное получение трека из Catalog.
+      async getTrackById() {
+        throw new Error("Unexpected Catalog track lookup in DI test");
+      },
+    };
+    app.diContainer.register({
+      catalogService: asValue(catalogService),
+    });
+
+    const firstResponse = await app.inject({
+      method: "GET",
+      url: "/__test/playback-event-di-scope",
+    });
+    const secondResponse = await app.inject({
+      method: "GET",
+      url: "/__test/playback-event-di-scope",
+    });
+
+    expect(
+      firstResponse.statusCode,
+      firstResponse.body,
+    ).toBe(200);
+
+    expect(
+      secondResponse.statusCode,
+      secondResponse.body,
+    ).toBe(200);
+
+    const expectedResponse = {
+      sameController: true,
+      sameService: true,
+      sameRepository: true,
+    };
+
+    expect(firstResponse.json()).toEqual(expectedResponse);
+    expect(secondResponse.json()).toEqual(expectedResponse);
+    expect(instances).toHaveLength(2);
+
+    const [first, second] = instances;
+    if (!first || !second) {
+      throw new Error("Playback event instances are missing");
+    }
+
+    // Проверяет изоляцию контроллеров между запросами.
+    expect(
+      first.playbackEventController === second.playbackEventController,
+    ).toBe(false);
+
+    // Проверяет изоляцию сервисов между запросами.
+    expect(
+      first.playbackEventService === second.playbackEventService,
+    ).toBe(false);
+
+    // Проверяет изоляцию репозиториев между запросами.
+    expect(
+      first.playbackEventRepository === second.playbackEventRepository,
     ).toBe(false);
   });
 });

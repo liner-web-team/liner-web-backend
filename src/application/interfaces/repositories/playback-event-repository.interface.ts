@@ -1,12 +1,18 @@
-// Контракт репозитория для сохранения событий воспроизведения.
+/**
+ * Контракт репозитория событий воспроизведения.
+ * Определяет параметры записи события и результат его сохранения.
+ */
 
 import type { Track } from "../../../domain/entities/track.entity.js";
 import type { PlaybackContext } from "../../../domain/models/playback-context.js";
 
-export interface PlaybackEventRepository {
-  create(input: CreatePlaybackEventInput): Promise<void>;
-}
+// Возможные результаты сохранения события воспроизведения.
+export type CreatePlaybackEventResult =
+  | "created"
+  | "duplicate"
+  | "conflict";
 
+// Параметры создания события воспроизведения.
 export interface CreatePlaybackEventInput {
   userId: string;
   playbackSessionId: string;
@@ -22,3 +28,17 @@ export interface CreatePlaybackEventInput {
   hasSeekBackward: boolean;
   context?: PlaybackContext;
 }
+
+// Контракт сохранения событий воспроизведения.
+export interface PlaybackEventRepository {
+  // Сохраняет событие с защитой от повторной записи.
+  create(
+    input: CreatePlaybackEventInput,
+  ): Promise<CreatePlaybackEventResult>;
+
+  // Определяет владельца существующего события воспроизведения.
+  findOwnerByPlaybackSessionId(
+    playbackSessionId: string,
+  ): Promise<string | null>;
+}
+

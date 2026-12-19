@@ -20,6 +20,7 @@ import {
   PlaybackUnavailableError,
   PlaybackTrackMismatchError,
   InvalidPlaybackEventError,
+  PlaybackEventConflictError,
 } from "../../application/errors/playback.error.js";
 
 // Преобразование ошибок авторизации в HTTP-статусы.
@@ -116,14 +117,15 @@ export function errorHandler(
   // Обработка ошибок записи событий воспроизведения.
   if (
     error instanceof PlaybackTrackMismatchError ||
-    error instanceof InvalidPlaybackEventError
+    error instanceof InvalidPlaybackEventError ||
+    error instanceof PlaybackEventConflictError
   ) {
-    const statusCode = 400;
-
-    const code =
-      error instanceof PlaybackTrackMismatchError
-        ? "PLAYBACK_TRACK_MISMATCH"
-        : "INVALID_PLAYBACK_EVENT";
+    const { statusCode, code } =
+      error instanceof PlaybackEventConflictError
+        ? { statusCode: 409, code: "PLAYBACK_EVENT_CONFLICT" }
+        : error instanceof PlaybackTrackMismatchError
+          ? { statusCode: 400, code: "PLAYBACK_TRACK_MISMATCH" }
+          : { statusCode: 400, code: "INVALID_PLAYBACK_EVENT" };
 
     request.log.warn(
       { code, statusCode },

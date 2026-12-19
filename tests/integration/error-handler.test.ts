@@ -12,7 +12,7 @@ import { AppError } from "../../src/presentation/errors/app-error.js";
 import { UpstreamError } from "../../src/application/errors/upstream.error.js";
 import { LyricsError } from "../../src/application/errors/lyrics.error.js";
 
-import { PlaybackTrackMismatchError, InvalidPlaybackEventError } from "../../src/application/errors/playback.error.js";
+import { PlaybackTrackMismatchError, InvalidPlaybackEventError, PlaybackEventConflictError } from "../../src/application/errors/playback.error.js";
 
 let app: ReturnType<typeof buildApp>;
 
@@ -265,6 +265,7 @@ describe("Error Handler", () => {
 describe("Playback event errors", () => {
   it.each([
     [new PlaybackTrackMismatchError(), 400, "PLAYBACK_TRACK_MISMATCH"],
+    [new PlaybackEventConflictError(), 409, "PLAYBACK_EVENT_CONFLICT"],
     [new InvalidPlaybackEventError("Invalid completion rate"), 400, "INVALID_PLAYBACK_EVENT"],
     [new UpstreamError("Track not found in catalog", "TRACK_NOT_FOUND"), 404, "TRACK_NOT_FOUND"],
   ] as const)("maps %s to HTTP %i", async (error, statusCode, code) => {

@@ -47,6 +47,7 @@ import { AuthController } from "../presentation/controllers/auth.controller.js";
 import { CatalogController } from "../presentation/controllers/catalog.controller.js";
 import { LyricsController } from "../presentation/controllers/lyrics.controller.js";
 import { PlaybackController } from "../presentation/controllers/playback.controller.js";
+import { PlaybackEventController } from "../presentation/controllers/playback-event.controller.js";
 
 export function registerDependencies(
   container: DependencyContainer,
@@ -201,6 +202,11 @@ export function registerDependencies(
     playbackController: asClass(
       PlaybackController,
     ).scoped(),
+
+    playbackEventController: asClass(
+      PlaybackEventController,
+    ).scoped(),
+
   } satisfies NameAndRegistrationPair<AppDependencies>;
 
   container.register(registrations);

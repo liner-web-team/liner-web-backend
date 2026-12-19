@@ -33,6 +33,7 @@ import { authRoutes } from "./presentation/routes/auth.routes.js";
 import { catalogRoutes } from "./presentation/routes/catalog.routes.js";
 import { lyricsRoutes } from "./presentation/routes/lyrics.routes.js";
 import { playbackRoutes } from "./presentation/routes/playback.routes.js";
+import { playbackEventRoutes } from "./presentation/routes/playback-event.routes.js";
 
 interface AppConfig {
   enableDatabase?: boolean;
@@ -118,6 +119,16 @@ export function buildApp(
 
     getPlaybackController: (request) =>
       request.diScope.resolve("playbackController"),
+  });
+
+  // Регистрирует защищённый маршрут записи событий воспроизведения.
+  app.register(playbackEventRoutes, {
+    prefix: "/v1/me/playback",
+
+    requireAuth,
+
+    getPlaybackEventController: (request) =>
+      request.diScope.resolve("playbackEventController"),
   });
 
   return app;

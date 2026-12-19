@@ -32,6 +32,7 @@ import type { AuthController } from "../presentation/controllers/auth.controller
 import type { CatalogController } from "../presentation/controllers/catalog.controller.js";
 import type { LyricsController } from "../presentation/controllers/lyrics.controller.js";
 import type { PlaybackController } from "../presentation/controllers/playback.controller.js";
+import type { PlaybackEventController } from "../presentation/controllers/playback-event.controller.js";
 
 
 
@@ -75,4 +76,5 @@ export interface AppDependencies {
   catalogController: CatalogController;
   lyricsController: LyricsController;
   playbackController: PlaybackController;
+  playbackEventController: PlaybackEventController;
 }

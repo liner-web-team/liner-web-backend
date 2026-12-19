@@ -1,4 +1,4 @@
-//Централизованный обработчик прикладных и HTTP-ошибок.
+// Централизованный обработчик прикладных и HTTP-ошибок.
 
 import type {
   FastifyError,
@@ -18,9 +18,11 @@ import {
   PlaybackNotFoundError,
   PlaybackUnsupportedError,
   PlaybackUnavailableError,
+  PlaybackTrackMismatchError,
+  InvalidPlaybackEventError,
 } from "../../application/errors/playback.error.js";
 
-//Преобразование ошибок авторизации в HTTP-статусы.
+// Преобразование ошибок авторизации в HTTP-статусы.
 const authErrorStatusCodes = {
   INVALID_CREDENTIALS: 401,
   INVALID_ACCESS_TOKEN: 401,
@@ -28,24 +30,27 @@ const authErrorStatusCodes = {
   ACCOUNT_ALREADY_EXISTS: 409,
 } as const;
 
-//Преобразование ошибок внешних интеграций в HTTP-статусы.
+// Преобразование ошибок внешних интеграций в HTTP-статусы.
 const upstreamErrorStatusCodes = {
   UPSTREAM_TIMEOUT: 504,
   RATE_LIMITED: 429,
   UPSTREAM_ERROR: 502,
+  TRACK_NOT_FOUND: 404,
 } as const;
 
-//Преобразование ошибок получения текстов песен в HTTP-статусы.
+// Преобразование ошибок получения текстов песен в HTTP-статусы.
 const lyricsErrorStatusCodes = {
   LYRICS_NOT_FOUND: 404,
   LYRICS_INSTRUMENTAL: 404,
 } as const;
 
+// Преобразует прикладные и технические ошибки в HTTP-ответы.
 export function errorHandler(
   error: FastifyError,
   request: FastifyRequest,
   reply: FastifyReply,
 ): void {
+  // Обработка ошибок авторизации.
   if (error instanceof AuthError) {
     const statusCode = authErrorStatusCodes[error.code];
 
@@ -63,6 +68,7 @@ export function errorHandler(
     return;
   }
 
+  // Обработка ошибок получения текстов песен.
   if (error instanceof LyricsError) {
     const statusCode = lyricsErrorStatusCodes[error.code];
 
@@ -80,7 +86,7 @@ export function errorHandler(
     return;
   }
 
-  //Обработка прикладных ошибок воспроизведения.
+  // Обработка прикладных ошибок воспроизведения.
   if (
     error instanceof PlaybackNotFoundError ||
     error instanceof PlaybackUnsupportedError ||
@@ -107,6 +113,33 @@ export function errorHandler(
     return;
   }
 
+  // Обработка ошибок записи событий воспроизведения.
+  if (
+    error instanceof PlaybackTrackMismatchError ||
+    error instanceof InvalidPlaybackEventError
+  ) {
+    const statusCode = 400;
+
+    const code =
+      error instanceof PlaybackTrackMismatchError
+        ? "PLAYBACK_TRACK_MISMATCH"
+        : "INVALID_PLAYBACK_EVENT";
+
+    request.log.warn(
+      { code, statusCode },
+      "Playback event error",
+    );
+
+    reply.code(statusCode).send({
+      statusCode,
+      code,
+      message: error.message,
+    } satisfies ErrorResponse);
+
+    return;
+  }
+
+  // Обработка ошибок внешних интеграций.
   if (error instanceof UpstreamError) {
     const statusCode = upstreamErrorStatusCodes[error.code];
 
@@ -122,6 +155,11 @@ export function errorHandler(
       ) {
         reply.header("Retry-After", error.retryAfter);
       }
+    } else if (error.code === "TRACK_NOT_FOUND") {
+      request.log.warn(
+        { code: error.code, statusCode },
+        error.message,
+      );
     } else {
       request.log.error(
         { code: error.code, statusCode },
@@ -138,6 +176,7 @@ export function errorHandler(
     return;
   }
 
+  // Обработка прикладных HTTP-ошибок клиента.
   if (
     error instanceof AppError &&
     error.statusCode >= 400 &&
@@ -160,6 +199,7 @@ export function errorHandler(
     return;
   }
 
+  // Обработка стандартных клиентских ошибок Fastify.
   if (
     error.statusCode !== undefined &&
     error.statusCode >= 400 &&
@@ -169,6 +209,7 @@ export function errorHandler(
     return;
   }
 
+  // Обработка непредвиденных серверных ошибок.
   request.log.error(
     {
       errorType: error.name,

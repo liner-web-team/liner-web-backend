@@ -21,12 +21,18 @@ const input: CreatePlaybackEventInput = {
   hasSeekBackward: true,
 };
 
-// Имитируем только используемую цепочку Drizzle insert().values().
+// Имитируем цепочки вставки и поиска владельца в Drizzle.
 function setup() {
-  const values = vi.fn().mockResolvedValue(undefined);
+  const returning = vi.fn().mockResolvedValue([{ id: "event-1" }]);
+  const onConflictDoNothing = vi.fn().mockReturnValue({ returning });
+  const values = vi.fn().mockReturnValue({ onConflictDoNothing });
   const insert = vi.fn().mockReturnValue({ values });
-  const db = { insert } as unknown as Parameters<typeof createPlaybackEventRepository>[0];
-  return { repository: createPlaybackEventRepository(db), insert, values };
+  const limit = vi.fn().mockResolvedValue([{ userId: input.userId }]);
+  const where = vi.fn().mockReturnValue({ limit });
+  const from = vi.fn().mockReturnValue({ where });
+  const select = vi.fn().mockReturnValue({ from });
+  const db = { insert, select } as unknown as Parameters<typeof createPlaybackEventRepository>[0];
+  return { repository: createPlaybackEventRepository(db), insert, values, onConflictDoNothing, returning, select, from, where, limit };
 }
 
 describe("PlaybackEventRepository", () => {
@@ -65,10 +71,62 @@ describe("PlaybackEventRepository", () => {
   });
 
   it("propagates database insertion errors", async () => {
-    const { repository, values } = setup();
+    const { repository, values, returning } = setup();
     const error = new Error("Database unavailable");
-    values.mockRejectedValueOnce(error);
+    returning.mockRejectedValueOnce(error);
     await expect(repository.create(input)).rejects.toBe(error);
     expect(values).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns created without looking up the owner", async () => {
+    const { repository, onConflictDoNothing, returning, select } = setup();
+    await expect(repository.create(input)).resolves.toBe("created");
+    expect(onConflictDoNothing).toHaveBeenCalledExactlyOnceWith({ target: history.playbackSessionId });
+    expect(returning).toHaveBeenCalledExactlyOnceWith({ id: history.id });
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("returns duplicate for the same owner", async () => {
+    const { repository, returning, select, from, limit } = setup();
+    returning.mockResolvedValueOnce([]);
+    await expect(repository.create(input)).resolves.toBe("duplicate");
+    expect(select).toHaveBeenCalledExactlyOnceWith({ userId: history.userId });
+    expect(from).toHaveBeenCalledExactlyOnceWith(history);
+    expect(limit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it("returns conflict for a different owner", async () => {
+    const { repository, returning, limit } = setup();
+    returning.mockResolvedValueOnce([]);
+    limit.mockResolvedValueOnce([{ userId: "user-2" }]);
+    await expect(repository.create(input)).resolves.toBe("conflict");
+  });
+
+  it("rejects when the conflicting row disappears", async () => {
+    const { repository, returning, limit } = setup();
+    returning.mockResolvedValueOnce([]);
+    limit.mockResolvedValueOnce([]);
+    await expect(repository.create(input)).rejects.toThrow("Conflicting playback event was not found");
+  });
+
+  it("propagates owner lookup errors after a conflict", async () => {
+    const { repository, returning, limit } = setup();
+    const error = new Error("Lookup failed");
+    returning.mockResolvedValueOnce([]);
+    limit.mockRejectedValueOnce(error);
+    await expect(repository.create(input)).rejects.toBe(error);
+  });
+
+  it("finds the owner without inserting an event", async () => {
+    const { repository, insert, where } = setup();
+    await expect(repository.findOwnerByPlaybackSessionId(input.playbackSessionId)).resolves.toBe(input.userId);
+    expect(where).toHaveBeenCalledTimes(1);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("returns null when the event does not exist", async () => {
+    const { repository, limit } = setup();
+    limit.mockResolvedValueOnce([]);
+    await expect(repository.findOwnerByPlaybackSessionId(input.playbackSessionId)).resolves.toBeNull();
   });
 });

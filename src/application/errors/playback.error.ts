@@ -41,3 +41,12 @@ export class InvalidPlaybackEventError extends Error {
     this.name = "InvalidPlaybackEventError";
   }
 }
+
+// Ошибка конфликта идентификатора события воспроизведения.
+export class PlaybackEventConflictError extends Error {
+  // Создаёт ошибку конфликта события воспроизведения.
+  constructor() {
+    super("Playback event identifier conflict");
+    this.name = "PlaybackEventConflictError";
+  }
+}

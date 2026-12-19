@@ -12,6 +12,7 @@ import type { CatalogService } from "../../application/interfaces/services/catal
 import {
     PlaybackTrackMismatchError,
     InvalidPlaybackEventError,
+    PlaybackEventConflictError,
 } from "../../application/errors/playback.error.js";
 
 // Максимальное значение PostgreSQL integer.
@@ -114,6 +115,24 @@ export function createPlaybackEventService(
             // Проверяем параметры события до обращения к каталогу и БД.
             validatePlaybackEvent(input);
 
+            // Проверяем повторное событие перед обращением к Catalog API.
+            if (input.trackSnapshot === undefined) {
+                const ownerId =
+                    await playbackEventRepository.findOwnerByPlaybackSessionId(
+                        input.playbackSessionId,
+                    );
+
+                // Повторное событие пользователя не требует получения метаданных.
+                if (ownerId === userId) {
+                    return;
+                }
+
+                // Отклоняем использование идентификатора другого пользователя.
+                if (ownerId !== null) {
+                    throw new PlaybackEventConflictError();
+                }
+            }
+
             // Используем переданный снимок композиции
             // или получаем метаданные из музыкального каталога.
             const trackSnapshot =
@@ -157,7 +176,7 @@ export function createPlaybackEventService(
             }
 
             // Передаём подготовленное событие в репозиторий.
-            await playbackEventRepository.create({
+            const result = await playbackEventRepository.create({
                 userId,
                 playbackSessionId: input.playbackSessionId,
                 listeningSessionId: input.listeningSessionId,
@@ -179,6 +198,14 @@ export function createPlaybackEventService(
                     context: input.context,
                 }),
             });
+
+            // Отклоняем событие, если его идентификатор принадлежит другому пользователю.
+            if (result === "conflict") {
+                throw new PlaybackEventConflictError();
+            }
+
+            // Новое событие и повторная отправка считаются успешными операциями.
+
         },
     };
 }

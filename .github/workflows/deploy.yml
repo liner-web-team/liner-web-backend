@@ -1,4 +1,4 @@
-name: Build & Push to Amazon ECR
+name: Build, Push & Deploy to Amazon ECS
 
 on:
   push:
@@ -60,3 +60,12 @@ jobs:
           docker build -t $REGISTRY/$REPOSITORY:$IMAGE_TAG -t $REGISTRY/$REPOSITORY:latest .
           docker push $REGISTRY/$REPOSITORY:$IMAGE_TAG
           docker push $REGISTRY/$REPOSITORY:latest
+
+      - name: Deploy to Amazon ECS (force new deployment)
+        run: |
+          aws ecs update-service \
+            --cluster liner-test-cluster \
+            --service liner-test-web-backend \
+            --force-new-deployment \
+            --region eu-north-1
+          echo "Deployment triggered. ECS will pull the new :latest image."

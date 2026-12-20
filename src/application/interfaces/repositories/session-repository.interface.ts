@@ -1,6 +1,7 @@
 // Контракт репозитория пользовательских сессий.
 
 export interface CreateSessionInput {
+  sessionId: string;
   userId: string;
   tokenHash: string;
   expiresAt: Date;
@@ -20,8 +21,16 @@ export interface SessionRecord {
 
 export interface RotateSessionInput {
   sessionId: string;
+  newSessionId: string;
   tokenHash: string;
   expiresAt: Date;
+  now: Date;
+}
+
+//Параметры проверки активности пользовательской сессии.
+export interface ActiveSessionInput {
+  sessionId: string;
+  userId: string;
   now: Date;
 }
 
@@ -34,4 +43,13 @@ export interface SessionRepository {
 
   // Атомарно заменяет действующую сессию новой.
   rotateSession(input: RotateSessionInput): Promise<string | null>;
+
+  //Проверяет существование и активность сессии пользователя.
+  isActiveSession(input: ActiveSessionInput): Promise<boolean>;
+
+  //Отзывает сессию по хешу Refresh Token.
+  revokeSessionByTokenHash(
+    tokenHash: string,
+    now: Date,
+  ): Promise<void>;
 }

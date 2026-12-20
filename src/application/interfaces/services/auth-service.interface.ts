@@ -12,14 +12,20 @@ export interface AuthService {
     userId: string;
   }>;
 
-  // Создаёт refresh-токен и пользовательскую сессию.
-  createRefreshSession(userId: string): Promise<{
+  //Создаёт refresh-токен и пользовательскую сессию.
+  createRefreshSession(
+    userId: string,
+    sessionId: string,
+  ): Promise<{
     refreshToken: string;
     expiresAt: Date;
   }>;
 
-  // Создаёт токен доступа.
-  createAccessToken(userId: string): Promise<{
+  //Создаёт токен доступа.
+  createAccessToken(
+    userId: string,
+    sessionId: string,
+  ): Promise<{
     accessToken: string;
     accessTokenExpiresAt: string;
   }>;
@@ -51,4 +57,6 @@ export interface AuthService {
   register(input: RegisterInput): Promise<{
     userId: string;
   }>;
+  //Завершает текущую пользовательскую сессию.
+  logout(refreshToken: string | undefined): Promise<void>;
 }

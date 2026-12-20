@@ -1,5 +1,7 @@
-// Сервис регистрации, аутентификации
-// и управления пользовательскими сессиями LINER.
+//Сервис регистрации, аутентификации
+//и управления пользовательскими сессиями LINER.
+
+import { randomUUID } from "node:crypto";
 
 import type {
   LoginInput,
@@ -20,7 +22,7 @@ import { AuthError } from "../../application/errors/auth.error.js";
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Создаёт сервис авторизации и управления сессиями.
+//Создаёт сервис авторизации и управления сессиями.
 export function createAuthService(
   authRepository: AuthRepository,
   sessionRepository: SessionRepository,
@@ -29,7 +31,7 @@ export function createAuthService(
   refreshTokenService: RefreshTokenService,
 ): AuthService {
   return {
-    // Проверяет учётные данные пользователя.
+    //Проверяет учётные данные пользователя.
     async validateCredentials(input: LoginInput) {
       const user = await authRepository.findByEmail(input.email);
 
@@ -55,8 +57,11 @@ export function createAuthService(
       return { userId: user.id };
     },
 
-    // Создаёт refresh-токен и сохраняет пользовательскую сессию.
-    async createRefreshSession(userId: string) {
+    //Создаёт refresh-токен и сохраняет пользовательскую сессию.
+    async createRefreshSession(
+      userId: string,
+      sessionId: string,
+    ) {
       const refreshToken = refreshTokenService.generate();
 
       const tokenHash = refreshTokenService.hash(refreshToken);
@@ -66,6 +71,7 @@ export function createAuthService(
       );
 
       await sessionRepository.createSession({
+        sessionId,
         userId,
         tokenHash,
         expiresAt,
@@ -74,25 +80,49 @@ export function createAuthService(
       return { refreshToken, expiresAt };
     },
 
-    // Создаёт токен доступа.
-    async createAccessToken(userId: string) {
-      return accessTokenService.createAccessToken(userId);
+    //Создаёт токен доступа с привязкой к сессии.
+    async createAccessToken(
+      userId: string,
+      sessionId: string,
+    ) {
+      return accessTokenService.createAccessToken(
+        userId,
+        sessionId,
+      );
     },
 
-    // Проверяет токен доступа.
+    //Проверяет JWT и активность пользовательской сессии.
     async verifyAccessToken(accessToken: string) {
-      return accessTokenService.verifyAccessToken(accessToken);
+      const { userId, sessionId } =
+        await accessTokenService.verifyAccessToken(accessToken);
+
+      const isActive = await sessionRepository.isActiveSession({
+        userId,
+        sessionId,
+        now: new Date(),
+      });
+
+      if (!isActive) {
+        throw new AuthError(
+          "Invalid or expired access token",
+          "INVALID_ACCESS_TOKEN",
+        );
+      }
+
+      return { userId };
     },
 
-    // Выполняет сценарий аутентификации пользователя.
+    //Выполняет сценарий аутентификации пользователя.
     async login(input: LoginInput) {
       const { userId } = await this.validateCredentials(input);
 
+      const sessionId = randomUUID();
+
       const { accessToken, accessTokenExpiresAt } =
-        await this.createAccessToken(userId);
+        await this.createAccessToken(userId, sessionId);
 
       const { refreshToken, expiresAt } =
-        await this.createRefreshSession(userId);
+        await this.createRefreshSession(userId, sessionId);
 
       return {
         userId,
@@ -103,7 +133,7 @@ export function createAuthService(
       };
     },
 
-    // Обновляет токены и выполняет атомарную ротацию сессии.
+    //Обновляет токены и выполняет атомарную ротацию сессии.
     async refresh(refreshToken: string) {
       if (!refreshToken.trim()) {
         throw new AuthError(
@@ -136,8 +166,13 @@ export function createAuthService(
       const newTokenHash =
         refreshTokenService.hash(newRefreshToken);
 
+      const replacementSessionId = randomUUID();
+
       const { accessToken, accessTokenExpiresAt } =
-        await this.createAccessToken(session.userId);
+        await this.createAccessToken(
+          session.userId,
+          replacementSessionId,
+        );
 
       const rotationTime = new Date();
 
@@ -148,6 +183,7 @@ export function createAuthService(
       const newSessionId =
         await sessionRepository.rotateSession({
           sessionId: session.id,
+          newSessionId: replacementSessionId,
           tokenHash: newTokenHash,
           expiresAt: refreshTokenExpiresAt,
           now: rotationTime,
@@ -168,8 +204,22 @@ export function createAuthService(
         refreshTokenExpiresAt,
       };
     },
+    
+    //Завершает пользовательскую сессию по Refresh Token.
+    async logout(refreshToken: string | undefined) {
+      if (!refreshToken?.trim()) {
+        return;
+      }
 
-    // Выполняет сценарий регистрации пользователя.
+      const tokenHash = refreshTokenService.hash(refreshToken);
+
+      await sessionRepository.revokeSessionByTokenHash(
+        tokenHash,
+        new Date(),
+      );
+    },
+    
+    //Выполняет сценарий регистрации пользователя.
     async register(input: RegisterInput) {
       if (
         input.password.length < 8 ||

@@ -1,5 +1,4 @@
-// Инфраструктурная реализация создания и проверки
-// JWT Access Token с использованием библиотеки jose.
+//Инфраструктурная реализация создания и проверки JWT Access Token.
 
 import { SignJWT, jwtVerify } from "jose";
 
@@ -8,12 +7,26 @@ import { AuthError } from "../../application/errors/auth.error.js";
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
 export class JwtAccessTokenService implements AccessTokenService {
   constructor(private readonly jwtSecret: string) {}
 
-  async createAccessToken(userId: string) {
+  //Создаёт JWT с привязкой к пользовательской сессии.
+  async createAccessToken(
+    userId: string,
+    sessionId: string,
+  ) {
     if (Buffer.byteLength(this.jwtSecret, "utf8") < 32) {
       throw new Error("JWT_SECRET must be at least 32 bytes");
+    }
+
+    if (
+      !UUID_PATTERN.test(userId) ||
+      !UUID_PATTERN.test(sessionId)
+    ) {
+      throw new Error("Invalid user or session ID");
     }
 
     const secret = new TextEncoder().encode(this.jwtSecret);
@@ -21,7 +34,9 @@ export class JwtAccessTokenService implements AccessTokenService {
     const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = issuedAt + ACCESS_TOKEN_TTL_SECONDS;
 
-    const accessToken = await new SignJWT({})
+    const accessToken = await new SignJWT({
+      sid: sessionId,
+    })
       .setProtectedHeader({ alg: "HS256" })
       .setSubject(userId)
       .setIssuedAt(issuedAt)
@@ -36,6 +51,7 @@ export class JwtAccessTokenService implements AccessTokenService {
     };
   }
 
+  //Проверяет подпись, срок действия и идентификаторы JWT.
   async verifyAccessToken(accessToken: string) {
     if (Buffer.byteLength(this.jwtSecret, "utf8") < 32) {
       throw new Error("JWT_SECRET must be at least 32 bytes");
@@ -45,14 +61,25 @@ export class JwtAccessTokenService implements AccessTokenService {
       const { payload } = await jwtVerify(
         accessToken,
         new TextEncoder().encode(this.jwtSecret),
-        { algorithms: ["HS256"] },
+        {
+          algorithms: ["HS256"],
+          requiredClaims: ["sub", "sid", "iat", "exp"],
+        },
       );
 
-      if (!payload.sub) {
-        throw new Error("Missing user ID");
+      if (
+        typeof payload.sub !== "string" ||
+        !UUID_PATTERN.test(payload.sub) ||
+        typeof payload.sid !== "string" ||
+        !UUID_PATTERN.test(payload.sid)
+      ) {
+        throw new Error("Invalid user or session ID");
       }
 
-      return { userId: payload.sub };
+      return {
+        userId: payload.sub,
+        sessionId: payload.sid,
+      };
     } catch {
       throw new AuthError(
         "Invalid or expired access token",

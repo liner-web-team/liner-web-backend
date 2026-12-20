@@ -1,6 +1,7 @@
 // Интеграционные проверки HTTP-маршрута обновления сессии.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asValue } from "awilix";
+import { decodeJwt } from "jose";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../../src/app.js";
 import type { SessionRecord, SessionRepository } from "../../src/application/interfaces/repositories/session-repository.interface.js";
@@ -10,22 +11,28 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   return { env: { ...original.env, jwtSecret: "liner-web-integration-test-secret-32-bytes" } };
 });
 
+const userId = "a0000000-0000-4000-8000-000000000001";
+const oldSessionId = "b0000000-0000-4000-8000-000000000001";
+
 describe("POST /auth/refresh", () => {
   let app: FastifyInstance;
   let session: SessionRecord;
   const findByTokenHash = vi.fn<SessionRepository["findByTokenHash"]>();
   const rotateSession = vi.fn<SessionRepository["rotateSession"]>();
   const createSession = vi.fn<SessionRepository["createSession"]>();
+  const isActiveSession = vi.fn<SessionRepository["isActiveSession"]>();
+  const revokeSessionByTokenHash = vi.fn<SessionRepository["revokeSessionByTokenHash"]>();
 
   beforeEach(async () => {
-    session = { id: "session-a", userId: "user-a", tokenHash: "hash:old", createdAt: new Date(), expiresAt: new Date(Date.now() + 600000), revokedAt: null, replacedById: null, userAgent: null, signedInAt: null };
+    session = { id: oldSessionId, userId, tokenHash: "hash:old", createdAt: new Date(), expiresAt: new Date(Date.now() + 600000), revokedAt: null, replacedById: null, userAgent: null, signedInAt: null };
     findByTokenHash.mockReset().mockResolvedValue(session);
-    rotateSession.mockReset().mockResolvedValue("session-b");
+    rotateSession.mockReset().mockImplementation(async (input) => input.newSessionId);
+    isActiveSession.mockReset().mockResolvedValue(true);
     createSession.mockReset();
     app = buildApp({}, { database: {} as FastifyInstance["db"] });
     await app.ready();
     app.diContainer.register({
-      sessionRepository: asValue({ findByTokenHash, rotateSession, createSession }),
+      sessionRepository: asValue({ findByTokenHash, rotateSession, createSession, isActiveSession, revokeSessionByTokenHash }),
       refreshTokenService: asValue({ generate: () => "new-token", hash: (token: string) => `hash:${token}` }),
       secureRefreshCookie: asValue(true),
     });
@@ -40,10 +47,15 @@ describe("POST /auth/refresh", () => {
   it("returns new access token and authenticated user without bearer token", async () => {
     const response = await send("refreshToken=old");
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ user: { id: "user-a" }, accessToken: expect.any(String), accessTokenExpiresAt: expect.any(String) });
+    expect(response.json()).toEqual({ user: { id: userId }, accessToken: expect.any(String), accessTokenExpiresAt: expect.any(String) });
     expect(findByTokenHash).toHaveBeenCalledWith("hash:old");
-    expect(rotateSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: "session-a", tokenHash: "hash:new-token" }));
+    expect(rotateSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: oldSessionId, tokenHash: "hash:new-token" }));
     expect(createSession).not.toHaveBeenCalled();
+    const rotation = rotateSession.mock.calls[0]![0];
+    const claims = decodeJwt(response.json().accessToken);
+    expect(claims.sub).toBe(userId);
+    expect(claims.sid).toBe(rotation.newSessionId);
+    expect(claims.sid).not.toBe(oldSessionId);
   });
 
   it("sets protected refresh cookie and prevents caching", async () => {
@@ -64,7 +76,12 @@ describe("POST /auth/refresh", () => {
     expect(response.statusCode).toBe(200);
     const me = await app.inject({ method: "GET", url: "/auth/me", headers: { authorization: `Bearer ${response.json().accessToken}` } });
     expect(me.statusCode).toBe(200);
-    expect(me.json()).toEqual({ user: { id: "user-a" } });
+    expect(me.json()).toEqual({ user: { id: userId } });
+    expect(isActiveSession).toHaveBeenCalledWith({
+      sessionId: rotateSession.mock.calls[0]![0].newSessionId,
+      userId,
+      now: expect.any(Date),
+    });
   });
 
   it.each([undefined, "refreshToken=", "other=old"])("rejects missing refresh cookie %s", async (cookie) => {

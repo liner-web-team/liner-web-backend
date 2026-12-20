@@ -1,12 +1,16 @@
-// Контракт создания и проверки токенов доступа.
+//Контракт создания и проверки токенов доступа.
 
 export interface AccessTokenService {
-  createAccessToken(userId: string): Promise<{
+  createAccessToken(
+    userId: string,
+    sessionId: string,
+  ): Promise<{
     accessToken: string;
     accessTokenExpiresAt: string;
   }>;
 
   verifyAccessToken(accessToken: string): Promise<{
     userId: string;
+    sessionId: string;
   }>;
 }

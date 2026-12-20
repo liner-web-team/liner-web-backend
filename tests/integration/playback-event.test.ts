@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asValue } from "awilix";
 import type { FastifyInstance } from "fastify";
 import { SignJWT } from "jose";
+import type { SessionRepository } from "../../src/application/interfaces/repositories/session-repository.interface.js";
 import { buildApp } from "../../src/app.js";
 import type { PlaybackEventRepository } from "../../src/application/interfaces/repositories/playback-event-repository.interface.js";
 import type { RecordPlaybackEventRequest } from "../../src/application/dto/history.dto.js";
@@ -13,6 +14,9 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/config/env.js")>();
   return { env: { ...original.env, jwtSecret: "liner-web-integration-test-secret-32-bytes" } };
 });
+
+const userId = "a0000000-0000-4000-8000-000000000001";
+const sessionId = "b0000000-0000-4000-8000-000000000001";
 
 describe("POST /v1/me/playback/events", () => {
   let app: FastifyInstance;
@@ -30,12 +34,13 @@ describe("POST /v1/me/playback/events", () => {
   const create = vi.fn<PlaybackEventRepository["create"]>();
   const findOwnerByPlaybackSessionId = vi.fn<PlaybackEventRepository["findOwnerByPlaybackSessionId"]>();
   const getTrackById = vi.fn();
+  const isActiveSession = vi.fn<SessionRepository["isActiveSession"]>();
 
   // Создаёт подписанный JWT с заданным сроком действия.
   async function token(expiration: number): Promise<string> {
-    return new SignJWT({})
+    return new SignJWT({ sid: sessionId })
       .setProtectedHeader({ alg: "HS256" })
-      .setSubject("user-a")
+      .setSubject(userId)
       .setIssuedAt()
       .setExpirationTime(expiration)
       .sign(new TextEncoder().encode("liner-web-integration-test-secret-32-bytes"));
@@ -50,11 +55,13 @@ describe("POST /v1/me/playback/events", () => {
     create.mockReset().mockResolvedValue("created");
     findOwnerByPlaybackSessionId.mockReset().mockResolvedValue(null);
     getTrackById.mockReset().mockResolvedValue(track);
+    isActiveSession.mockReset().mockResolvedValue(true);
     app = buildApp({}, { database: {} as FastifyInstance["db"] });
     await app.ready();
     app.diContainer.register({
       playbackEventRepository: asValue({ create, findOwnerByPlaybackSessionId }),
       catalogService: asValue({ getTrackById }),
+      sessionRepository: asValue({ isActiveSession }),
     });
     headers = { authorization: `Bearer ${await token(Math.floor(Date.now() / 1000) + 900)}` };
   });
@@ -65,7 +72,13 @@ describe("POST /v1/me/playback/events", () => {
     const response = await send();
     expect(response.statusCode).toBe(204);
     expect(response.body).toBe("");
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ ...payload, userId: "user-a" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ ...payload, userId }));
+  });
+
+  it("rejects playback events from a revoked session", async () => {
+    isActiveSession.mockResolvedValue(false);
+    expect((await send()).statusCode).toBe(401);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("returns 204 for a duplicate", async () => {
@@ -122,7 +135,7 @@ describe("POST /v1/me/playback/events", () => {
 
   it("ignores a spoofed user ID", async () => {
     expect((await send({ ...payload, userId: "user-b" })).statusCode).toBe(204);
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-a" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ userId }));
   });
 
   it("passes optional metadata and context", async () => {
@@ -152,7 +165,7 @@ describe("POST /v1/me/playback/events", () => {
 
   it("resolves missing metadata through Catalog", async () => {
     expect((await send(withoutSnapshot())).statusCode).toBe(204);
-    expect(getTrackById).toHaveBeenCalledWith(track.id, "user-a");
+    expect(getTrackById).toHaveBeenCalledWith(track.id, userId);
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ trackSnapshot: track }));
   });
 

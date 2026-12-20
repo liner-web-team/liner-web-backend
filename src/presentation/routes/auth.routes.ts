@@ -22,7 +22,7 @@ interface AuthRoutesOptions {
 
   getAuthController: (
     request: FastifyRequest,
-  ) => Pick<AuthController, "login" | "register" | "refresh">;
+  ) => Pick<AuthController, "login" | "register" | "refresh" | "logout">;
 }
 
 // Регистрирует HTTP-маршруты авторизации.
@@ -83,6 +83,17 @@ export const authRoutes: FastifyPluginAsync<
         options.getAuthController(request);
 
       return controller.refresh(request, reply);
+    },
+  );
+
+  //Завершает текущую пользовательскую сессию.
+  app.post(
+    "/logout",
+    async (request, reply) => {
+      const controller =
+        options.getAuthController(request);
+
+      return controller.logout(request, reply);
     },
   );
 

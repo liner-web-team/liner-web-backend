@@ -16,7 +16,9 @@ import type { SessionResponse } from "../dto/auth.dto.js";
 
 // Зависимости, необходимые контроллеру авторизации.
 interface AuthControllerDependencies {
-  authService: Pick<AuthService, "login" | "register" | "refresh">;
+  authService: Pick<
+  AuthService,
+  "login" | "register" | "refresh" | "logout">;
 
   secureRefreshCookie: boolean;
 }
@@ -25,7 +27,7 @@ export class AuthController {
   // Инициализирует контроллер авторизации.
   constructor(
     private readonly dependencies: AuthControllerDependencies,
-  ) {}
+  ) { }
 
   // Устанавливает refresh-cookie и возвращает данные Web-сессии.
   private sendSessionResponse(
@@ -84,6 +86,28 @@ export class AuthController {
       await this.dependencies.authService.refresh(refreshToken);
 
     return this.sendSessionResponse(reply, result);
+  }
+
+  //Завершает сессию и удаляет Refresh Cookie.
+  async logout(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    await this.dependencies.authService.logout(
+      request.cookies.refreshToken,
+    );
+
+    reply.clearCookie("refreshToken", {
+      httpOnly: true,
+      secure: this.dependencies.secureRefreshCookie,
+      sameSite: "lax",
+      path: "/auth",
+    });
+
+    return reply
+      .header("Cache-Control", "no-store")
+      .code(204)
+      .send();
   }
 
   // Выполняет регистрацию пользователя.

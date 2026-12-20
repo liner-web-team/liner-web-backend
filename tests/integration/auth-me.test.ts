@@ -8,7 +8,9 @@
 
 import type { FastifyInstance } from "fastify";
 import { SignJWT } from "jose";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { asValue } from "awilix";
+import type { SessionRepository } from "../../src/application/interfaces/repositories/session-repository.interface.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/config/env.js", async (importOriginal) => {
   const original =
@@ -25,11 +27,24 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
 import { buildApp } from "../../src/app.js";
 import { env } from "../../src/config/env.js";
 
-// Для проверки JWT реальные запросы к БД не требуются.
+const userId = "a0000000-0000-4000-8000-000000000001";
+const sessionId = "b0000000-0000-4000-8000-000000000001";
+const isActiveSession = vi.fn<SessionRepository["isActiveSession"]>();
+
+//Использует реальный JWT и изолирует обращение к БД.
 const app = buildApp(
   {},
   { database: {} as FastifyInstance["db"] },
 );
+
+beforeAll(async () => {
+  await app.ready();
+  app.diContainer.register({ sessionRepository: asValue({ isActiveSession }) });
+});
+
+beforeEach(() => {
+  isActiveSession.mockReset().mockResolvedValue(true);
+});
 
 afterAll(async () => {
   await app.close();
@@ -40,10 +55,11 @@ async function createTestToken(
   userId: string,
   expiresInSeconds: number,
   secret = env.jwtSecret,
+  sid: string | null = sessionId,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
 
-  return new SignJWT({})
+  return new SignJWT(sid === null ? {} : { sid })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setIssuedAt(now - 120)
@@ -86,7 +102,7 @@ describe("GET /auth/me", () => {
   });
 
   it("returns 401 for expired JWT", async () => {
-    const token = await createTestToken("test-user-123", -60);
+    const token = await createTestToken(userId, -60);
 
     const response = await app.inject({
       method: "GET",
@@ -101,7 +117,7 @@ describe("GET /auth/me", () => {
 
   it("returns 401 for JWT with invalid signature", async () => {
     const token = await createTestToken(
-      "test-user-123",
+      userId,
       300,
       "different-signing-key-for-negative-jwt-test",
     );
@@ -118,7 +134,6 @@ describe("GET /auth/me", () => {
   });
 
   it("returns 200 and userId for valid JWT", async () => {
-    const userId = "test-user-123";
     const token = await createTestToken(userId, 300);
 
     const response = await app.inject({
@@ -130,10 +145,41 @@ describe("GET /auth/me", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
-      user: {
-        id: userId,
-      },
+    expect(response.json()).toEqual({ user: { id: userId } });
+    expect(isActiveSession).toHaveBeenCalledWith({
+      sessionId, userId, now: expect.any(Date),
     });
+  });
+
+  it("rejects an old JWT without sid before querying the database", async () => {
+    const token = await createTestToken(userId, 300, env.jwtSecret, null);
+    const response = await app.inject({
+      method: "GET", url: "/auth/me",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(isActiveSession).not.toHaveBeenCalled();
+  });
+
+  it("rejects a JWT when the session is not active", async () => {
+    isActiveSession.mockResolvedValue(false);
+    const token = await createTestToken(userId, 300);
+    const response = await app.inject({
+      method: "GET", url: "/auth/me",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({ code: "INVALID_ACCESS_TOKEN" });
+  });
+
+  it("does not allow protected access when session lookup fails", async () => {
+    isActiveSession.mockRejectedValue(new Error("Sensitive database details"));
+    const token = await createTestToken(userId, 300);
+    const response = await app.inject({
+      method: "GET", url: "/auth/me",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain("Sensitive database details");
   });
 });

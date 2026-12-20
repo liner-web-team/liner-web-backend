@@ -1,5 +1,5 @@
-
-// Контракт сервиса регистрации, аутентификации и управления пользовательскими сессиями LINER.
+// Контракт сервиса регистрации, аутентификации
+// и управления пользовательскими сессиями LINER.
 
 import type {
   LoginInput,
@@ -31,6 +31,15 @@ export interface AuthService {
 
   // Выполняет аутентификацию пользователя.
   login(input: LoginInput): Promise<{
+    userId: string;
+    accessToken: string;
+    accessTokenExpiresAt: string;
+    refreshToken: string;
+    refreshTokenExpiresAt: Date;
+  }>;
+
+  // Обновляет токены и выполняет ротацию сессии.
+  refresh(refreshToken: string): Promise<{
     userId: string;
     accessToken: string;
     accessTokenExpiresAt: string;

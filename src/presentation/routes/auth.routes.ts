@@ -1,10 +1,6 @@
 /**
- * HTTP-маршруты регистрации и аутентификации LINER.
- *
- * Валидируют входные данные, защищают маршрут /me
- * и передают запросы в AuthController.
- *
- * Получают контроллер и middleware авторизации извне.
+ * HTTP-маршруты регистрации, аутентификации
+ * и обновления пользовательских сессий LINER.
  */
 
 import type {
@@ -26,16 +22,14 @@ interface AuthRoutesOptions {
 
   getAuthController: (
     request: FastifyRequest,
-  ) => Pick<AuthController, "login" | "register">;
+  ) => Pick<AuthController, "login" | "register" | "refresh">;
 }
 
+// Регистрирует HTTP-маршруты авторизации.
 export const authRoutes: FastifyPluginAsync<
   AuthRoutesOptions
 > = async (app, options) => {
-  /**
-   * Возвращает идентификатор авторизованного пользователя.
-   * Доступ разрешён только после успешной проверки JWT.
-   */
+  // Возвращает идентификатор авторизованного пользователя.
   app.get(
     "/me",
     { preHandler: options.requireAuth },
@@ -48,7 +42,7 @@ export const authRoutes: FastifyPluginAsync<
     },
   );
 
-  // Аутентификация пользователя.
+  // Аутентифицирует пользователя.
   app.post<{ Body: LoginInput }>(
     "/login",
     {
@@ -81,7 +75,18 @@ export const authRoutes: FastifyPluginAsync<
     },
   );
 
-  // Регистрация нового пользователя.
+  // Обновляет сессию через HttpOnly Cookie.
+  app.post(
+    "/refresh",
+    async (request, reply) => {
+      const controller =
+        options.getAuthController(request);
+
+      return controller.refresh(request, reply);
+    },
+  );
+
+  // Регистрирует нового пользователя.
   app.post<{ Body: RegisterInput }>(
     "/register",
     {

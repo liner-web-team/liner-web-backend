@@ -1,7 +1,10 @@
+// Сервис регистрации, аутентификации
+// и управления пользовательскими сессиями LINER.
 
-//Сервис регистрации, аутентификации и управления пользовательскими сессиями LINER.
-
-import type { LoginInput, RegisterInput } from "../../application/dto/auth.dto.js";
+import type {
+  LoginInput,
+  RegisterInput,
+} from "../../application/dto/auth.dto.js";
 
 import type { AuthService } from "../../application/interfaces/services/auth-service.interface.js";
 
@@ -17,6 +20,7 @@ import { AuthError } from "../../application/errors/auth.error.js";
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+// Создаёт сервис авторизации и управления сессиями.
 export function createAuthService(
   authRepository: AuthRepository,
   sessionRepository: SessionRepository,
@@ -25,7 +29,7 @@ export function createAuthService(
   refreshTokenService: RefreshTokenService,
 ): AuthService {
   return {
-    //Проверяет учётные данные пользователя.
+    // Проверяет учётные данные пользователя.
     async validateCredentials(input: LoginInput) {
       const user = await authRepository.findByEmail(input.email);
 
@@ -51,7 +55,7 @@ export function createAuthService(
       return { userId: user.id };
     },
 
-    //Создаёт refresh-токен и сохраняет пользовательскую сессию.
+    // Создаёт refresh-токен и сохраняет пользовательскую сессию.
     async createRefreshSession(userId: string) {
       const refreshToken = refreshTokenService.generate();
 
@@ -70,17 +74,17 @@ export function createAuthService(
       return { refreshToken, expiresAt };
     },
 
-    //Создаёт токен доступа.
+    // Создаёт токен доступа.
     async createAccessToken(userId: string) {
       return accessTokenService.createAccessToken(userId);
     },
 
-    //Проверяет токен доступа.
+    // Проверяет токен доступа.
     async verifyAccessToken(accessToken: string) {
       return accessTokenService.verifyAccessToken(accessToken);
     },
 
-    //Выполняет сценарий аутентификации пользователя.
+    // Выполняет сценарий аутентификации пользователя.
     async login(input: LoginInput) {
       const { userId } = await this.validateCredentials(input);
 
@@ -99,9 +103,78 @@ export function createAuthService(
       };
     },
 
-    //Выполняет сценарий регистрации пользователя.
+    // Обновляет токены и выполняет атомарную ротацию сессии.
+    async refresh(refreshToken: string) {
+      if (!refreshToken.trim()) {
+        throw new AuthError(
+          "Invalid refresh token",
+          "INVALID_REFRESH_TOKEN",
+        );
+      }
+
+      const tokenHash = refreshTokenService.hash(refreshToken);
+
+      const session =
+        await sessionRepository.findByTokenHash(tokenHash);
+
+      const now = new Date();
+
+      if (
+        !session ||
+        session.revokedAt !== null ||
+        session.replacedById !== null ||
+        session.expiresAt.getTime() <= now.getTime()
+      ) {
+        throw new AuthError(
+          "Invalid refresh token",
+          "INVALID_REFRESH_TOKEN",
+        );
+      }
+
+      const newRefreshToken = refreshTokenService.generate();
+
+      const newTokenHash =
+        refreshTokenService.hash(newRefreshToken);
+
+      const { accessToken, accessTokenExpiresAt } =
+        await this.createAccessToken(session.userId);
+
+      const rotationTime = new Date();
+
+      const refreshTokenExpiresAt = new Date(
+        rotationTime.getTime() + REFRESH_TOKEN_TTL_MS,
+      );
+
+      const newSessionId =
+        await sessionRepository.rotateSession({
+          sessionId: session.id,
+          tokenHash: newTokenHash,
+          expiresAt: refreshTokenExpiresAt,
+          now: rotationTime,
+        });
+
+      if (!newSessionId) {
+        throw new AuthError(
+          "Invalid refresh token",
+          "INVALID_REFRESH_TOKEN",
+        );
+      }
+
+      return {
+        userId: session.userId,
+        accessToken,
+        accessTokenExpiresAt,
+        refreshToken: newRefreshToken,
+        refreshTokenExpiresAt,
+      };
+    },
+
+    // Выполняет сценарий регистрации пользователя.
     async register(input: RegisterInput) {
-      if (input.password.length < 8 || input.password.length > 256) {
+      if (
+        input.password.length < 8 ||
+        input.password.length > 256
+      ) {
         throw new AuthError(
           "Password must be between 8 and 256 characters",
           "INVALID_PASSWORD",

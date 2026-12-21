@@ -15,10 +15,12 @@ import type {
 
 import type { AuthController } from "../controllers/auth.controller.js";
 import type { RequireAuth } from "../middleware/require-auth.js";
+import { AppError } from "../errors/app-error.js";
 
 // Зависимости, необходимые маршрутам авторизации.
 interface AuthRoutesOptions {
   requireAuth: RequireAuth;
+  allowedOrigins: readonly string[];
 
   getAuthController: (
     request: FastifyRequest,
@@ -29,6 +31,29 @@ interface AuthRoutesOptions {
 export const authRoutes: FastifyPluginAsync<
   AuthRoutesOptions
 > = async (app, options) => {
+  const allowedOrigins = new Set(options.allowedOrigins);
+
+  //Отклоняет недоверенные браузерные источники до обработки POST-запроса.
+  app.addHook("onRequest", async (request) => {
+    if (request.method !== "POST") {
+      return;
+    }
+
+    const origin = request.headers.origin;
+
+    if (
+      typeof origin !== "string" ||
+      origin === "null" ||
+      !allowedOrigins.has(origin)
+    ) {
+      throw new AppError(
+        "Request origin is not allowed",
+        403,
+        "CSRF_ORIGIN_FORBIDDEN",
+      );
+    }
+  });
+
   // Возвращает идентификатор авторизованного пользователя.
   app.get(
     "/me",

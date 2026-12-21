@@ -21,6 +21,7 @@ function setup() {
     rotateSession: vi.fn<SessionRepository["rotateSession"]>(async (input) => input.newSessionId),
     isActiveSession: vi.fn<SessionRepository["isActiveSession"]>(async () => true),
     revokeSessionByTokenHash: vi.fn<SessionRepository["revokeSessionByTokenHash"]>(async () => undefined),
+    revokeReusedSessionByTokenHash: vi.fn<SessionRepository["revokeReusedSessionByTokenHash"]>(async () => undefined),
   };
   const access = {
     createAccessToken: vi.fn(async (_userId: string, _sessionId: string) => ({ accessToken: "access-new", accessTokenExpiresAt: "2026-12-20T10:15:00Z" })),
@@ -54,6 +55,7 @@ describe("AuthService refresh", () => {
     expect(access.createAccessToken.mock.invocationCallOrder[0])
       .toBeLessThan(repository.rotateSession.mock.invocationCallOrder[0]!);
     expect(repository.createSession).not.toHaveBeenCalled();
+    expect(repository.revokeReusedSessionByTokenHash).not.toHaveBeenCalled();
   });
 
   it.each(["", "   "])("rejects blank token %j", async (token) => {
@@ -67,7 +69,6 @@ describe("AuthService refresh", () => {
     ["expired", { ...session, expiresAt: new Date(now.getTime() - 1) }],
     ["expiry boundary", { ...session, expiresAt: now }],
     ["revoked", { ...session, revokedAt: now }],
-    ["replaced", { ...session, replacedById: "session-2" }],
   ])("rejects %s session", async (_label, record) => {
     const { service, repository, access, refresh } = setup();
     repository.findByTokenHash.mockResolvedValue(record);
@@ -75,12 +76,46 @@ describe("AuthService refresh", () => {
     expect(repository.rotateSession).not.toHaveBeenCalled();
     expect(access.createAccessToken).not.toHaveBeenCalled();
     expect(refresh.generate).not.toHaveBeenCalled();
+    expect(repository.revokeReusedSessionByTokenHash).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("revokes the chain before rejecting a reused token (expired: %s)", async (expired) => {
+    const { service, repository, access, refresh } = setup();
+    repository.findByTokenHash.mockResolvedValue({
+      ...session,
+      expiresAt: expired ? new Date(now.getTime() - 1) : session.expiresAt,
+      revokedAt: now,
+      replacedById: "session-2",
+    });
+
+    await expect(service.refresh("old")).rejects.toMatchObject({
+      code: "INVALID_REFRESH_TOKEN",
+    });
+
+    expect(repository.revokeReusedSessionByTokenHash).toHaveBeenCalledExactlyOnceWith("hash:old", now);
+    expect(repository.rotateSession).not.toHaveBeenCalled();
+    expect(access.createAccessToken).not.toHaveBeenCalled();
+    expect(refresh.generate).not.toHaveBeenCalled();
+  });
+
+  it("propagates a reuse revocation failure without returning tokens", async () => {
+    const { service, repository, access } = setup();
+    repository.findByTokenHash.mockResolvedValue({
+      ...session, revokedAt: now, replacedById: "session-2",
+    });
+    repository.revokeReusedSessionByTokenHash.mockRejectedValue(new Error("Database failure"));
+
+    await expect(service.refresh("old")).rejects.toThrow("Database failure");
+    expect(repository.rotateSession).not.toHaveBeenCalled();
+    expect(access.createAccessToken).not.toHaveBeenCalled();
   });
 
   it("rejects a lost rotation race", async () => {
     const { service, repository } = setup();
     repository.rotateSession.mockResolvedValue(null);
     await expect(service.refresh("old")).rejects.toMatchObject({ code: "INVALID_REFRESH_TOKEN" });
+    //Репозиторий обрабатывает конкурентное повторение в собственной транзакции.
+    expect(repository.revokeReusedSessionByTokenHash).not.toHaveBeenCalled();
   });
 
   it("does not rotate when access token generation fails", async () => {

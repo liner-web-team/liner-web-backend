@@ -7,6 +7,25 @@ const corsOrigins = (process.env.CORS_ORIGIN ?? "")
   .split(",")
   .map((origin) => origin.trim())
   .filter((origin) => origin !== "");
+
+//Разрешает только точные HTTP(S) origins без путей и специальных значений.
+for (const origin of corsOrigins) {
+  let parsed: URL;
+
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new Error("CORS_ORIGIN must contain valid HTTP(S) origins");
+  }
+
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    origin !== parsed.origin
+  ) {
+    throw new Error("CORS_ORIGIN must contain valid HTTP(S) origins");
+  }
+}
+
 const linerCatalogApiBaseUrl = process.env.LINER_CATALOG_API_BASE_URL?.trim() ?? "";
 const linerCatalogApiKey = process.env.LINER_CATALOG_API_KEY?.trim() ?? "";
 const linerLyricsApiBaseUrl = process.env.LINER_LYRICS_API_BASE_URL?.trim() ?? "";

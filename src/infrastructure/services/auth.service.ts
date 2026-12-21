@@ -149,6 +149,14 @@ export function createAuthService(
 
       const now = new Date();
 
+      //Повторное предъявление ротированного токена отзывает всю его активную цепочку.
+      if (session && session.replacedById !== null) {
+        await sessionRepository.revokeReusedSessionByTokenHash(
+          tokenHash,
+          now,
+        );
+      }
+
       if (
         !session ||
         session.revokedAt !== null ||
@@ -189,6 +197,7 @@ export function createAuthService(
           now: rotationTime,
         });
 
+      //Репозиторий уже обработал возможное повторное использование при конкурентной ротации.
       if (!newSessionId) {
         throw new AuthError(
           "Invalid refresh token",
@@ -204,7 +213,7 @@ export function createAuthService(
         refreshTokenExpiresAt,
       };
     },
-    
+
     //Завершает пользовательскую сессию по Refresh Token.
     async logout(refreshToken: string | undefined) {
       if (!refreshToken?.trim()) {
@@ -218,7 +227,7 @@ export function createAuthService(
         new Date(),
       );
     },
-    
+
     //Выполняет сценарий регистрации пользователя.
     async register(input: RegisterInput) {
       if (

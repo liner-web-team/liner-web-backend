@@ -6,9 +6,72 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import type { createDatabase } from "../database/postgres.connection.js";
 import { sessions } from "../database/schema/sessions.schema.js";
 
-import type { SessionRepository } from "../../application/interfaces/repositories/session-repository.interface.js";
+import type { SessionRecord, SessionRepository } from "../../application/interfaces/repositories/session-repository.interface.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
+type SessionTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+//Отзывает последнюю активную сессию в заблокированной цепочке одного пользователя.
+async function revokeSessionChain(
+  tx: SessionTransaction,
+  initialSession: SessionRecord,
+  now: Date,
+): Promise<void> {
+  let currentSession = initialSession;
+
+  const visited = new Set<string>();
+
+  //Находим актуальную сессию с учётом выполненных ротаций.
+  while (currentSession.replacedById !== null) {
+    if (visited.has(currentSession.id)) {
+      throw new Error("Invalid session replacement chain");
+    }
+
+    visited.add(currentSession.id);
+
+    const [nextSession] = await tx
+      .select()
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, currentSession.replacedById),
+          eq(sessions.userId, initialSession.userId),
+        ),
+      )
+      .limit(1)
+      .for("update");
+
+    if (
+      !nextSession ||
+      nextSession.userId !== initialSession.userId
+    ) {
+      throw new Error("Invalid session replacement chain");
+    }
+
+    currentSession = nextSession;
+  }
+
+  //Не повторяем отзыв завершённой сессии.
+  if (
+    currentSession.revokedAt !== null ||
+    currentSession.expiresAt.getTime() <= now.getTime()
+  ) {
+    return;
+  }
+
+  await tx
+    .update(sessions)
+    .set({ revokedAt: now })
+    .where(
+      and(
+        eq(sessions.id, currentSession.id),
+        eq(sessions.userId, initialSession.userId),
+        isNull(sessions.revokedAt),
+        isNull(sessions.replacedById),
+        gt(sessions.expiresAt, now),
+      ),
+    );
+}
 
 // Создаёт репозиторий пользовательских сессий.
 export function createSessionRepository(
@@ -64,6 +127,20 @@ export function createSessionRepository(
           .returning();
 
         if (!previousSession) {
+          //После проигранной ротации проверяем её результат под блокировкой.
+          const [currentSession] = await tx
+            .select()
+            .from(sessions)
+            .where(eq(sessions.id, input.sessionId))
+            .limit(1)
+            .for("update");
+
+          //Замена означает повторное использование уже ротированного токена.
+          if (currentSession && currentSession.replacedById !== null) {
+            await revokeSessionChain(tx, currentSession, input.now);
+          }
+
+          //Возвращаем отказ, но не откатываем совершённый отзыв цепочки.
           return null;
         }
 
@@ -115,6 +192,26 @@ export function createSessionRepository(
       return session !== undefined;
     },
 
+    //Обрабатывает повторное использование ранее ротированного Refresh Token.
+    async revokeReusedSessionByTokenHash(tokenHash, now) {
+      await db.transaction(async (tx) => {
+        const [initialSession] = await tx
+          .select()
+          .from(sessions)
+          .where(eq(sessions.tokenHash, tokenHash))
+          .limit(1)
+          .for("update");
+
+        //Неизвестный либо не ротированный токен не является признаком повторного использования.
+        if (!initialSession || initialSession.replacedById === null) {
+          return;
+        }
+
+        //Срок действия старого токена не отменяет обнаруженный факт повторного использования.
+        await revokeSessionChain(tx, initialSession, now);
+      });
+    },
+
     //Атомарно отзывает действующую сессию пользователя.
     async revokeSessionByTokenHash(tokenHash, now) {
       await db.transaction(async (tx) => {
@@ -133,60 +230,7 @@ export function createSessionRepository(
           return;
         }
 
-        let currentSession = initialSession;
-
-        const visited = new Set<string>();
-
-        //Находим актуальную сессию с учётом выполненных ротаций.
-        while (currentSession.replacedById !== null) {
-          if (visited.has(currentSession.id)) {
-            throw new Error("Invalid session replacement chain");
-          }
-
-          visited.add(currentSession.id);
-
-          const [nextSession] = await tx
-            .select()
-            .from(sessions)
-            .where(
-              and(
-                eq(sessions.id, currentSession.replacedById),
-                eq(sessions.userId, initialSession.userId),
-              ),
-            )
-            .limit(1)
-            .for("update");
-
-          if (
-            !nextSession ||
-            nextSession.userId !== initialSession.userId
-          ) {
-            throw new Error("Invalid session replacement chain");
-          }
-
-          currentSession = nextSession;
-        }
-
-        //Не повторяем отзыв завершённой сессии.
-        if (
-          currentSession.revokedAt !== null ||
-          currentSession.expiresAt.getTime() <= now.getTime()
-        ) {
-          return;
-        }
-
-        await tx
-          .update(sessions)
-          .set({ revokedAt: now })
-          .where(
-            and(
-              eq(sessions.id, currentSession.id),
-              eq(sessions.userId, initialSession.userId),
-              isNull(sessions.revokedAt),
-              isNull(sessions.replacedById),
-              gt(sessions.expiresAt, now),
-            ),
-          );
+        await revokeSessionChain(tx, initialSession, now);
       });
     },
   };

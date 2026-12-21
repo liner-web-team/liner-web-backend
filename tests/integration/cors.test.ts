@@ -146,6 +146,22 @@ describe("CORS", () => {
   describe("Empty configured origins", () => {
     const getApp = setupCorsApp(" , ");
 
+    it("rejects authentication requests when no origins are configured", async () => {
+      const response = await getApp().inject({
+        method: "POST",
+        url: "/auth/logout",
+        headers: { origin: "http://localhost:5173" },
+        payload: {},
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        code: "CSRF_ORIGIN_FORBIDDEN",
+      });
+      expect(response.headers["set-cookie"]).toBeUndefined();
+    });
+
+
     it("does not enable CORS when origins are empty", async () => {
       const response = await getApp().inject({
         method: "GET",
@@ -161,5 +177,31 @@ describe("CORS", () => {
         response.headers["access-control-allow-origin"],
       ).toBeUndefined();
     });
+  });
+});
+
+describe("CORS origin configuration", () => {
+  it.each([
+    "*",
+    "null",
+    "https://web.notliner.lol/",
+    "https://web.notliner.lol/path",
+    "https://web.notliner.lol?query=1",
+    "https://user:password@web.notliner.lol",
+    "file:///tmp/test",
+    "not-an-origin",
+    "http://localhost:5173,*",
+  ])("rejects invalid origin configuration: %s", async (origin) => {
+    vi.stubEnv("CORS_ORIGIN", origin);
+    vi.resetModules();
+
+    try {
+      await expect(import("../../src/config/env.js")).rejects.toThrow(
+        "CORS_ORIGIN must contain valid HTTP(S) origins",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });

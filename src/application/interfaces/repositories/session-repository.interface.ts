@@ -41,11 +41,17 @@ export interface SessionRepository {
   // Находит сессию по хешу Refresh Token.
   findByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
 
-  // Атомарно заменяет действующую сессию новой.
+  //Атомарно заменяет сессию либо отзывает цепочку при повторном Refresh.
   rotateSession(input: RotateSessionInput): Promise<string | null>;
 
   //Проверяет существование и активность сессии пользователя.
   isActiveSession(input: ActiveSessionInput): Promise<boolean>;
+
+  //Отзывает активную цепочку только при подтверждённом повторном использовании.
+  revokeReusedSessionByTokenHash(
+    tokenHash: string,
+    now: Date,
+  ): Promise<void>;
 
   //Отзывает сессию по хешу Refresh Token.
   revokeSessionByTokenHash(

@@ -8,7 +8,7 @@ import type { SessionRecord, SessionRepository } from "../../src/application/int
 
 vi.mock("../../src/config/env.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/config/env.js")>();
-  return { env: { ...original.env, jwtSecret: "liner-web-integration-test-secret-32-bytes" } };
+  return { env: { ...original.env, corsOrigins: ["http://localhost:5173"], jwtSecret: "liner-web-integration-test-secret-32-bytes" } };
 });
 
 const userId = "a0000000-0000-4000-8000-000000000001";
@@ -22,6 +22,7 @@ describe("POST /auth/refresh", () => {
   const createSession = vi.fn<SessionRepository["createSession"]>();
   const isActiveSession = vi.fn<SessionRepository["isActiveSession"]>();
   const revokeSessionByTokenHash = vi.fn<SessionRepository["revokeSessionByTokenHash"]>();
+  const revokeReusedSessionByTokenHash = vi.fn<SessionRepository["revokeReusedSessionByTokenHash"]>();
 
   beforeEach(async () => {
     session = { id: oldSessionId, userId, tokenHash: "hash:old", createdAt: new Date(), expiresAt: new Date(Date.now() + 600000), revokedAt: null, replacedById: null, userAgent: null, signedInAt: null };
@@ -29,10 +30,11 @@ describe("POST /auth/refresh", () => {
     rotateSession.mockReset().mockImplementation(async (input) => input.newSessionId);
     isActiveSession.mockReset().mockResolvedValue(true);
     createSession.mockReset();
+    revokeReusedSessionByTokenHash.mockReset().mockResolvedValue(undefined);
     app = buildApp({}, { database: {} as FastifyInstance["db"] });
     await app.ready();
     app.diContainer.register({
-      sessionRepository: asValue({ findByTokenHash, rotateSession, createSession, isActiveSession, revokeSessionByTokenHash }),
+      sessionRepository: asValue({ findByTokenHash, rotateSession, createSession, isActiveSession, revokeSessionByTokenHash, revokeReusedSessionByTokenHash }),
       refreshTokenService: asValue({ generate: () => "new-token", hash: (token: string) => `hash:${token}` }),
       secureRefreshCookie: asValue(true),
     });
@@ -41,7 +43,7 @@ describe("POST /auth/refresh", () => {
 
   // Отправляет запрос с cookie либо без неё.
   function send(cookie?: string) {
-    return app.inject({ method: "POST", url: "/auth/refresh", headers: cookie === undefined ? {} : { cookie } });
+    return app.inject({ method: "POST", url: "/auth/refresh", headers: { origin: "http://localhost:5173", ...(cookie === undefined ? {} : { cookie }) } });
   }
 
   it("returns new access token and authenticated user without bearer token", async () => {
@@ -102,6 +104,83 @@ describe("POST /auth/refresh", () => {
     expect(response.json()).toMatchObject({ code: "INVALID_REFRESH_TOKEN" });
     expect(rotateSession).not.toHaveBeenCalled();
     expect(response.headers["set-cookie"]).toBeUndefined();
+
+    if (state === "replaced") {
+      expect(revokeReusedSessionByTokenHash).toHaveBeenCalledExactlyOnceWith("hash:old", expect.any(Date));
+    } else {
+      expect(revokeReusedSessionByTokenHash).not.toHaveBeenCalled();
+    }
+  });
+
+  it("returns 500 without issuing cookies when reuse revocation fails", async () => {
+    session.revokedAt = new Date();
+    session.replacedById = "session-b";
+    revokeReusedSessionByTokenHash.mockRejectedValue(new Error("Database failure"));
+
+    const response = await send("refreshToken=old");
+    expect(response.statusCode).toBe(500);
+    expect(response.headers["set-cookie"]).toBeUndefined();
+    expect(rotateSession).not.toHaveBeenCalled();
+  });
+
+  it("rejects the replay and immediately invalidates the successor JWT", async () => {
+    let replacement: SessionRecord | undefined;
+
+    findByTokenHash.mockImplementation(async (hash) => {
+      if (hash === "hash:old") return session;
+      if (hash === "hash:new-token") return replacement ?? null;
+      return null;
+    });
+
+    rotateSession.mockImplementation(async (input) => {
+      replacement = {
+        ...session,
+        id: input.newSessionId,
+        tokenHash: input.tokenHash,
+        createdAt: input.now,
+        expiresAt: input.expiresAt,
+        revokedAt: null,
+        replacedById: null,
+      };
+      session.revokedAt = input.now;
+      session.replacedById = input.newSessionId;
+      return input.newSessionId;
+    });
+
+    revokeReusedSessionByTokenHash.mockImplementation(async (hash, now) => {
+      if (hash === session.tokenHash && session.replacedById === replacement?.id && replacement) {
+        replacement.revokedAt = now;
+      }
+    });
+
+    isActiveSession.mockImplementation(async (input) =>
+      replacement !== undefined &&
+      replacement.id === input.sessionId &&
+      replacement.userId === input.userId &&
+      replacement.revokedAt === null &&
+      replacement.replacedById === null &&
+      replacement.expiresAt > input.now,
+    );
+
+    const rotation = await send("refreshToken=old");
+    expect(rotation.statusCode).toBe(200);
+    const accessToken = rotation.json().accessToken;
+    const me = () => app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+
+    expect((await me()).statusCode).toBe(200);
+
+    const replay = await send("refreshToken=old");
+    expect(replay.statusCode).toBe(401);
+    expect(replay.json()).toMatchObject({ code: "INVALID_REFRESH_TOKEN" });
+    expect(replay.headers["set-cookie"]).toBeUndefined();
+    expect(revokeReusedSessionByTokenHash).toHaveBeenCalledExactlyOnceWith("hash:old", expect.any(Date));
+    expect((await me()).statusCode).toBe(401);
+    expect((await send("refreshToken=new-token")).statusCode).toBe(401);
+    expect(rotateSession).toHaveBeenCalledTimes(1);
   });
 
   it("does not clear cookie when rotation race is lost", async () => {

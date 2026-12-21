@@ -1,6 +1,11 @@
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
+
+vi.mock("../../src/config/env.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/config/env.js")>();
+  return { env: { ...original.env, corsOrigins: ["http://localhost:5173"] } };
+});
 
 const app = buildApp();
 
@@ -13,6 +18,7 @@ describe("POST /auth/login validation", () => {
     const response = await app.inject({
       method: "POST",
       url: "/auth/login",
+      headers: { origin: "http://localhost:5173" },
       payload: {
         email: "invalid-email",
         password: "TestPassword123!",
@@ -26,6 +32,7 @@ describe("POST /auth/login validation", () => {
     const response = await app.inject({
       method: "POST",
       url: "/auth/login",
+      headers: { origin: "http://localhost:5173" },
       payload: {
         email: "user@example.com",
       },

@@ -18,6 +18,12 @@ describe("Auth flow with Neon PostgreSQL", () => {
         throw new Error("Cannot run database tests in production");
       }
 
+      const origin = env.corsOrigins[0];
+
+      if (!origin) {
+        throw new Error("CORS_ORIGIN is required for auth tests");
+      }
+
       const { sql } = createDatabase(env.databaseUrl);
       const app = buildApp({}, { enableDatabase: true });
 
@@ -32,6 +38,7 @@ describe("Auth flow with Neon PostgreSQL", () => {
         const registration = await app.inject({
           method: "POST",
           url: "/auth/register",
+          headers: { origin },
           payload: {
             email,
             password,
@@ -49,6 +56,7 @@ describe("Auth flow with Neon PostgreSQL", () => {
         const login = await app.inject({
           method: "POST",
           url: "/auth/login",
+          headers: { origin },
           payload: {
             email,
             password,

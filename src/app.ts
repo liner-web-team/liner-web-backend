@@ -89,6 +89,7 @@ export function buildApp(
     prefix: "/auth",
 
     requireAuth,
+    allowedOrigins: env.corsOrigins,
 
     getAuthController: (request) =>
       request.diScope.resolve("authController"),

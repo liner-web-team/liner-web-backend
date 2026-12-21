@@ -16,6 +16,7 @@ function setup() {
     findByTokenHash: vi.fn<SessionRepository["findByTokenHash"]>(),
     rotateSession: vi.fn<SessionRepository["rotateSession"]>(),
     isActiveSession: vi.fn<SessionRepository["isActiveSession"]>(),
+    revokeReusedSessionByTokenHash: vi.fn<SessionRepository["revokeReusedSessionByTokenHash"]>(),
     revokeSessionByTokenHash:
       vi.fn<SessionRepository["revokeSessionByTokenHash"]>()
         .mockResolvedValue(undefined),

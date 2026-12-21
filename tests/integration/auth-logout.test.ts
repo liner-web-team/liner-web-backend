@@ -16,6 +16,7 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   return {
     env: {
       ...original.env,
+      corsOrigins: ["http://localhost:5173"],
       jwtSecret: "liner-web-integration-test-secret-32-bytes",
     },
   };
@@ -122,6 +123,7 @@ describe("POST /auth/logout", () => {
       method: "POST",
       url: "/auth/logout",
       headers: {
+        origin: "http://localhost:5173",
         ...(cookie === undefined ? {} : { cookie }),
         ...(accessToken === undefined
           ? {}
@@ -223,7 +225,7 @@ describe("POST /auth/logout", () => {
     const response = await app.inject({
       method: "POST",
       url: "/auth/refresh",
-      headers: { cookie: "refreshToken=current" },
+      headers: { origin: "http://localhost:5173", cookie: "refreshToken=current" },
     });
 
     expect(response.statusCode).toBe(401);

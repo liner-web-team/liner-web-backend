@@ -29,11 +29,16 @@ function setup() {
   const where = vi.fn().mockReturnValue({ limit });
   const from = vi.fn().mockReturnValue({ where });
   const select = vi.fn().mockReturnValue({ from });
-  const tx = { update, insert };
+  const raceLock = vi.fn().mockResolvedValue([]);
+  const raceLimit = vi.fn().mockReturnValue({ for: raceLock });
+  const raceWhere = vi.fn().mockReturnValue({ limit: raceLimit });
+  const raceFrom = vi.fn().mockReturnValue({ where: raceWhere });
+  const raceSelect = vi.fn().mockReturnValue({ from: raceFrom });
+  const tx = { update, insert, select: raceSelect };
   const transaction = vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx));
   const db = { transaction, insert, select };
   const repository = createSessionRepository(db as unknown as Database);
-  return { repository, transaction, update, oldSet, oldWhere, oldReturning, linkSet, linkWhere, insert, values, returning, limit, where, select };
+  return { repository, transaction, update, oldSet, oldWhere, oldReturning, linkSet, linkWhere, insert, values, returning, limit, where, select, raceLock, raceWhere, raceSelect };
 }
 
 describe("SessionRepository", () => {
@@ -87,6 +92,56 @@ describe("SessionRepository", () => {
     expect(m.insert).not.toHaveBeenCalled();
     expect(m.linkSet).not.toHaveBeenCalled();
   });
+  it("revokes the winning replacement in the same transaction after a lost rotation race", async () => {
+    const m = setup();
+    const replacement = { ...previous, id: "winner-session", tokenHash: "winner-hash" };
+
+    m.oldReturning.mockResolvedValue([]);
+    m.raceLock
+      .mockResolvedValueOnce([{ ...previous, revokedAt: now, replacedById: replacement.id }])
+      .mockResolvedValueOnce([replacement]);
+
+    expect(await m.repository.rotateSession(input)).toBeNull();
+
+    expect(m.transaction).toHaveBeenCalledTimes(1);
+    expect(m.insert).not.toHaveBeenCalled();
+    expect(m.raceLock).toHaveBeenCalledTimes(2);
+    expect(m.raceLock).toHaveBeenNthCalledWith(1, "update");
+    expect(m.raceLock).toHaveBeenNthCalledWith(2, "update");
+    expect(m.linkSet).toHaveBeenCalledExactlyOnceWith({ revokedAt: now });
+    const guard = new PgDialect().sqlToQuery(m.linkWhere.mock.calls[0]![0]);
+    expect(guard.params).toContain(replacement.id);
+    expect(guard.params).toContain(previous.userId);
+    expect(guard.params).not.toContain(input.newSessionId);
+    expect(guard.params).not.toContain(previous.id);
+    expect(m.raceLock.mock.invocationCallOrder[1])
+      .toBeLessThan(m.linkSet.mock.invocationCallOrder[0]!);
+  });
+
+  it("does not revoke another session when the old session was logged out during rotation", async () => {
+    const m = setup();
+    m.oldReturning.mockResolvedValue([]);
+    m.raceLock.mockResolvedValue([{ ...previous, revokedAt: now }]);
+
+    expect(await m.repository.rotateSession(input)).toBeNull();
+    expect(m.raceLock).toHaveBeenCalledTimes(1);
+    expect(m.linkSet).not.toHaveBeenCalled();
+    expect(m.insert).not.toHaveBeenCalled();
+  });
+
+  it("propagates failure to revoke a concurrently created successor", async () => {
+    const m = setup();
+    const replacement = { ...previous, id: "winner-session" };
+    m.oldReturning.mockResolvedValue([]);
+    m.raceLock
+      .mockResolvedValueOnce([{ ...previous, revokedAt: now, replacedById: replacement.id }])
+      .mockResolvedValueOnce([replacement]);
+    m.linkWhere.mockRejectedValue(new Error("Database unavailable"));
+
+    await expect(m.repository.rotateSession(input)).rejects.toThrow("Database unavailable");
+    expect(m.insert).not.toHaveBeenCalled();
+  });
+
   it("uses original creation time when signedInAt is null", async () => {
     const m = setup();
     m.oldReturning.mockResolvedValue([{ ...previous, signedInAt: null }]);
@@ -325,5 +380,82 @@ describe("SessionRepository logout", () => {
 
     await expect(m.repository.revokeSessionByTokenHash("old-hash", now))
       .rejects.toThrow("Database unavailable");
+  });
+});
+
+
+//Проверяет отзыв цепочки исключительно при повторном использовании Refresh Token.
+describe("SessionRepository refresh token reuse", () => {
+  const replacement = { ...previous, id: "new-session", tokenHash: "new-hash" };
+  const last = { ...replacement, id: "last-session" };
+
+  it.each([false, true])("revokes only the active successor, even if the reused token expired: %s", async (expired) => {
+    const m = setupRevocation();
+    m.lock
+      .mockResolvedValueOnce([{
+        ...previous, revokedAt: now, replacedById: replacement.id,
+        expiresAt: expired ? new Date(now.getTime() - 1) : expiresAt,
+      }])
+      .mockResolvedValueOnce([{ ...replacement, revokedAt: now, replacedById: last.id }])
+      .mockResolvedValueOnce([last]);
+
+    await m.repository.revokeReusedSessionByTokenHash("old-hash", now);
+
+    expect(m.transaction).toHaveBeenCalledTimes(1);
+    expect(m.lock).toHaveBeenCalledTimes(3);
+    const lookup = new PgDialect().sqlToQuery(m.where.mock.calls[0]![0]);
+    expect(lookup.sql).toContain('"token_hash"');
+    expect(lookup.params).toEqual(["old-hash"]);
+    const guard = new PgDialect().sqlToQuery(m.updateWhere.mock.calls[0]![0]);
+    expect(guard.params).toContain(last.id);
+    expect(guard.params).toContain(previous.userId);
+    expect(guard.params).not.toContain(previous.id);
+    expect(guard.params).not.toContain(replacement.id);
+    expect(m.set).toHaveBeenCalledExactlyOnceWith({ revokedAt: now });
+  });
+
+  it.each([
+    { label: "unknown token", records: [] },
+    { label: "active non-rotated token", records: [previous] },
+    { label: "logged-out token", records: [{ ...previous, revokedAt: now }] },
+    { label: "expired non-rotated token", records: [{ ...previous, expiresAt: now }] },
+  ])("does not revoke a chain without confirmed replacement: $label", async ({ records }) => {
+    const m = setupRevocation();
+    m.lock.mockResolvedValue(records);
+
+    await m.repository.revokeReusedSessionByTokenHash("old-hash", now);
+    expect(m.lock).toHaveBeenCalledTimes(1);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it("does not change an already revoked successor", async () => {
+    const m = setupRevocation();
+    m.lock
+      .mockResolvedValueOnce([{ ...previous, revokedAt: now, replacedById: replacement.id }])
+      .mockResolvedValueOnce([{ ...replacement, revokedAt: now }]);
+
+    await m.repository.revokeReusedSessionByTokenHash("old-hash", now);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it("does not revoke an expired successor", async () => {
+    const m = setupRevocation();
+    m.lock
+      .mockResolvedValueOnce([{ ...previous, revokedAt: now, replacedById: replacement.id }])
+      .mockResolvedValueOnce([{ ...replacement, expiresAt: now }]);
+
+    await m.repository.revokeReusedSessionByTokenHash("old-hash", now);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it("fails safely if a successor belongs to a different user", async () => {
+    const m = setupRevocation();
+    m.lock
+      .mockResolvedValueOnce([{ ...previous, revokedAt: now, replacedById: replacement.id }])
+      .mockResolvedValueOnce([{ ...replacement, userId: "another-user" }]);
+
+    await expect(m.repository.revokeReusedSessionByTokenHash("old-hash", now))
+      .rejects.toThrow("Invalid session replacement chain");
+    expect(m.update).not.toHaveBeenCalled();
   });
 });

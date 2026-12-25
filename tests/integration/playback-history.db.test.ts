@@ -4,28 +4,71 @@ import { describe, expect, it } from "vitest";
 import { createDatabase } from "../../src/infrastructure/database/postgres.connection.js";
 import { createPlaybackHistoryRepository } from "../../src/infrastructure/repositories/playback-history.repository.js";
 import { createPlaybackHistoryService } from "../../src/infrastructure/services/playback-history.service.js";
+import { createPlaybackEventRepository } from "../../src/infrastructure/repositories/playback-event.repository.js";
+import type { CreatePlaybackEventInput } from "../../src/application/interfaces/repositories/playback-event-repository.interface.js";
+
+//Подключается исключительно к изолированной тестовой базе.
+function getTestDatabaseUrl(): string {
+  const databaseUrl = process.env.TEST_HISTORY_DATABASE_URL;
+
+  if (!databaseUrl) {
+    throw new Error("TEST_HISTORY_DATABASE_URL is required");
+  }
+
+  const url = new URL(databaseUrl);
+
+  if (
+    url.hostname !== "127.0.0.1" ||
+    url.port !== "15435" ||
+    url.pathname !== "/liner_history_test"
+  ) {
+    throw new Error("Only the isolated history test database is allowed");
+  }
+
+  return databaseUrl;
+}
+
+//Создаёт структуру изолированной тестовой базы.
+async function initializeHistorySchema(
+  sql: ReturnType<typeof createDatabase>["sql"],
+): Promise<void> {
+  await sql`CREATE SCHEMA IF NOT EXISTS account`;
+  await sql`CREATE SCHEMA IF NOT EXISTS listening`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS account.users (
+      id uuid PRIMARY KEY
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS listening.history (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL
+        REFERENCES account.users(id) ON DELETE CASCADE,
+      track_id text NOT NULL,
+      track_snapshot jsonb NOT NULL,
+      played_duration_ms integer NOT NULL,
+      track_duration_ms integer,
+      context_type text,
+      context_id text,
+      completed boolean NOT NULL DEFAULT false,
+      skipped boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      playback_session_id text NOT NULL UNIQUE,
+      listening_session_id text NOT NULL,
+      completion_rate real NOT NULL,
+      loop_count integer NOT NULL DEFAULT 0,
+      has_seek_backward boolean NOT NULL DEFAULT false
+    )
+  `;
+}
 
 describe("Playback history with PostgreSQL", () => {
   it.skipIf(process.env.RUN_POSTGRES_HISTORY_TEST !== "1")(
     "preserves user isolation and cursor pagination",
     async () => {
-      const databaseUrl = process.env.TEST_HISTORY_DATABASE_URL;
-
-      if (!databaseUrl) {
-        throw new Error("TEST_HISTORY_DATABASE_URL is required");
-      }
-
-      const url = new URL(databaseUrl);
-
-      //Запрещаем выполнение теста на общей базе данных.
-      if (
-        url.hostname !== "127.0.0.1" ||
-        url.port !== "15435" ||
-        url.pathname !== "/liner_history_test"
-      ) {
-        throw new Error("Only the isolated history test database is allowed");
-      }
-
+      const databaseUrl = getTestDatabaseUrl();
       const { db, sql } = createDatabase(databaseUrl);
 
       const userId = randomUUID();
@@ -40,37 +83,7 @@ describe("Playback history with PostgreSQL", () => {
       const foreignId = `${prefix}5`;
 
       try {
-        //Создаём изолированную тестовую структуру.
-        await sql`CREATE SCHEMA IF NOT EXISTS account`;
-        await sql`CREATE SCHEMA IF NOT EXISTS listening`;
-
-        await sql`
-          CREATE TABLE IF NOT EXISTS account.users (
-            id uuid PRIMARY KEY
-          )
-        `;
-
-        await sql`
-          CREATE TABLE IF NOT EXISTS listening.history (
-            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-            user_id uuid NOT NULL
-              REFERENCES account.users(id) ON DELETE CASCADE,
-            track_id text NOT NULL,
-            track_snapshot jsonb NOT NULL,
-            played_duration_ms integer NOT NULL,
-            track_duration_ms integer,
-            context_type text,
-            context_id text,
-            completed boolean NOT NULL DEFAULT false,
-            skipped boolean NOT NULL DEFAULT false,
-            created_at timestamptz NOT NULL DEFAULT now(),
-            playback_session_id text NOT NULL UNIQUE,
-            listening_session_id text NOT NULL,
-            completion_rate real NOT NULL,
-            loop_count integer NOT NULL DEFAULT 0,
-            has_seek_backward boolean NOT NULL DEFAULT false
-          )
-        `;
+        await initializeHistorySchema(sql);
 
         //Создаём двух независимых тестовых пользователей.
         await sql`
@@ -179,6 +192,171 @@ describe("Playback history with PostgreSQL", () => {
         });
       } finally {
         await sql.end();
+      }
+    },
+    15000,
+  );
+
+  it.skipIf(process.env.RUN_POSTGRES_HISTORY_TEST !== "1")(
+    "deduplicates concurrent events without losing separate playbacks",
+    async () => {
+      const databaseUrl = getTestDatabaseUrl();
+      const firstConnection = createDatabase(databaseUrl);
+      const secondConnection = createDatabase(databaseUrl);
+      const { sql } = firstConnection;
+
+      const userId = randomUUID();
+      const otherUserId = randomUUID();
+      const firstSessionId = randomUUID();
+      const repeatSessionId = randomUUID();
+      const contestedSessionId = randomUUID();
+
+      try {
+        await initializeHistorySchema(sql);
+
+        await sql`
+          INSERT INTO account.users (id)
+          VALUES (${userId}), (${otherUserId})
+        `;
+
+        //Открываем оба независимых подключения до конкурентных запросов.
+        await Promise.all([
+          firstConnection.sql`SELECT 1`,
+          secondConnection.sql`SELECT 1`,
+        ]);
+
+        const firstRepository = createPlaybackEventRepository(
+          firstConnection.db,
+        );
+        const secondRepository = createPlaybackEventRepository(
+          secondConnection.db,
+        );
+
+        const event: CreatePlaybackEventInput = {
+          userId,
+          playbackSessionId: firstSessionId,
+          listeningSessionId: randomUUID(),
+          trackId: "sc:123",
+          trackSnapshot: {
+            id: "sc:123",
+            title: "Test track",
+            artists: [{ name: "Artist" }],
+            durationMs: 120000,
+          },
+          playedDurationMs: 60000,
+          trackDurationMs: 120000,
+          completionRate: 0.5,
+          completed: false,
+          skipped: false,
+          loopCount: 0,
+          hasSeekBackward: false,
+          context: {
+            type: "playlist",
+            id: "test-playlist",
+          },
+        };
+
+        //Два подключения одновременно записывают одно событие.
+        const sameUserResults = await Promise.all([
+          firstRepository.create(event),
+          secondRepository.create(event),
+        ]);
+
+        expect([...sameUserResults].sort()).toEqual([
+          "created",
+          "duplicate",
+        ]);
+
+        //Повторная отправка не изменяет ранее сохранённую запись.
+        await expect(
+          secondRepository.create({
+            ...event,
+            playedDurationMs: 90000,
+            completionRate: 0.75,
+          }),
+        ).resolves.toBe("duplicate");
+
+        //Другой пользователь не может использовать тот же ID события.
+        await expect(
+          secondRepository.create({
+            ...event,
+            userId: otherUserId,
+          }),
+        ).resolves.toBe("conflict");
+
+        //Новое прослушивание того же трека сохраняется отдельно.
+        await expect(
+          firstRepository.create({
+            ...event,
+            playbackSessionId: repeatSessionId,
+          }),
+        ).resolves.toBe("created");
+
+        //Два пользователя одновременно используют новый одинаковый ID.
+        const contestedResults = await Promise.all([
+          firstRepository.create({
+            ...event,
+            playbackSessionId: contestedSessionId,
+          }),
+          secondRepository.create({
+            ...event,
+            userId: otherUserId,
+            playbackSessionId: contestedSessionId,
+            listeningSessionId: randomUUID(),
+          }),
+        ]);
+
+        expect([...contestedResults].sort()).toEqual([
+          "conflict",
+          "created",
+        ]);
+
+        const winningUserId =
+          contestedResults[0] === "created" ? userId : otherUserId;
+
+        //Проверяем физически сохранённые записи, а не только результаты вызовов.
+        const rows = await sql<{
+          playbackSessionId: string;
+          userId: string;
+          playedDurationMs: number;
+        }[]>`
+          SELECT
+            playback_session_id AS "playbackSessionId",
+            user_id AS "userId",
+            played_duration_ms AS "playedDurationMs"
+          FROM listening.history
+          WHERE playback_session_id IN (
+            ${firstSessionId},
+            ${repeatSessionId},
+            ${contestedSessionId}
+          )
+        `;
+
+        expect(rows).toHaveLength(3);
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            {
+              playbackSessionId: firstSessionId,
+              userId,
+              playedDurationMs: 60000,
+            },
+            {
+              playbackSessionId: repeatSessionId,
+              userId,
+              playedDurationMs: 60000,
+            },
+            {
+              playbackSessionId: contestedSessionId,
+              userId: winningUserId,
+              playedDurationMs: 60000,
+            },
+          ]),
+        );
+      } finally {
+        await Promise.all([
+          firstConnection.sql.end(),
+          secondConnection.sql.end(),
+        ]);
       }
     },
     15000,

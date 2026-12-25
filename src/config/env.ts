@@ -48,14 +48,14 @@ const authRateLimitStore =
   (process.env.NODE_ENV === "production" ? "redis" : "memory");
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? "";
+const redisMode = process.env.REDIS_MODE?.trim() ?? "standalone";
 
-if (
-  authRateLimitStore !== "memory" &&
-  authRateLimitStore !== "redis"
-) {
-  throw new Error(
-    "AUTH_RATE_LIMIT_STORE must be memory or redis",
-  );
+if (authRateLimitStore !== "memory" && authRateLimitStore !== "redis") {
+  throw new Error("AUTH_RATE_LIMIT_STORE must be memory or redis");
+}
+
+if (redisMode !== "standalone" && redisMode !== "cluster") {
+  throw new Error("REDIS_MODE must be standalone or cluster");
 }
 
 if (
@@ -78,10 +78,27 @@ if (authRateLimitStore === "redis") {
 
   if (
     !parsed.hostname ||
-    (parsed.protocol !== "redis:" &&
-      parsed.protocol !== "rediss:")
+    (parsed.protocol !== "redis:" && parsed.protocol !== "rediss:")
   ) {
     throw new Error("REDIS_URL must be a valid Redis URL");
+  }
+
+  //Проверяет дополнительные требования кластерного режима.
+  if (redisMode === "cluster") {
+    if (
+      !["", "/", "/0"].includes(parsed.pathname) ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      throw new Error("Invalid Redis Cluster URL");
+    }
+
+    if (
+      process.env.NODE_ENV === "production" &&
+      parsed.protocol !== "rediss:"
+    ) {
+      throw new Error("Production Redis Cluster requires TLS");
+    }
   }
 }
 
@@ -128,5 +145,6 @@ export const env = {
   jwtSecret,
   authRateLimitStore,
   redisUrl,
+  redisMode,
   trustedProxies,
 } as const;

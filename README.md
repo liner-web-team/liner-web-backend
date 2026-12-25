@@ -87,6 +87,7 @@ Copy-Item .env.example .env
 | `AUTH_RATE_LIMIT_STORE` | Хранилище счётчиков: `memory` или `redis`. В production обязателен Redis |
 | `REDIS_URL` | Строка подключения Redis. Обязательна при выборе Redis |
 | `TRUSTED_PROXIES` | Разрешённые IP-адреса и CIDR-подсети доверенных прокси через запятую |
+| `REDIS_MODE` | Режим подключения: `standalone` или `cluster`. По умолчанию `standalone` |
 SoundCloud Widget не требует дополнительных секретов SoundCloud в Web Backend. Схемы Drizzle соответствуют согласованным таблицам `account.users`, `account.profiles`, `account.sessions`; изменение общей схемы БД согласовывается с ответственными за неё участниками команды.
 
 ## Сборка и запуск
@@ -120,7 +121,28 @@ curl.exe -i http://127.0.0.1:3000/health
 Для защищённых маршрутов передаётся `Authorization: Bearer <accessToken>`. Категории поиска: `all`, `track`, `artist`, `album`, `playlist`. Lyrics принимает опциональные `title`, `artist`, `durationMs`. Партнёрские ключи остаются на сервере; Backend передаёт доверенный `x-liner-user-id`, полученный из проверенного JWT.
 
 ## Защита авторизации (SCRUM-137)
+### Подключение Redis
 
+Поддерживаются следующие конфигурации:
+
+- Memory — локальное хранилище счётчиков.
+- Standalone — подключение к обычному Redis.
+- Cluster — подключение к Redis Cluster, включая TLS.
+
+Для AWS ElastiCache Serverless используется:
+
+AUTH_RATE_LIMIT_STORE=redis
+REDIS_MODE=cluster
+REDIS_URL=rediss://<endpoint>:6379
+
+REDIS_URL передаётся через AWS Secrets Manager.
+Пароли и реальные адреса не сохраняются в репозитории.
+
+В production для Redis Cluster обязательны TLS
+и проверка серверных сертификатов.
+
+Автоматический переход на незашифрованное подключение
+или локальное хранилище запрещён.
 Маршрут POST `/auth/login` защищён двумя независимыми
 ограничениями количества запросов.
 
@@ -180,12 +202,18 @@ Backend не передаёт и не проксирует аудиобайты 
 Контракт `AudioPlayback` сохранён для будущих прямых потоков. Провайдеры YouTube и R2 пока не зарегистрированы. Для их подключения требуется отдельная реализация и проверка источника.
 
 ## Проверки разработчика
-
 Интеграционный тест распределённого Rate Limiting
-включается отдельно через RUN_REDIS_AUTH_TEST=1.
+включается через RUN_REDIS_AUTH_TEST=1.
 
-Для его выполнения требуется локальный тестовый Redis
-по адресу redis://127.0.0.1:16380.
+| Конфигурация | TEST_REDIS_MODE | TEST_REDIS_TLS | Порт |
+|---|---|---|---|
+| Standalone | standalone | 0 | 16380 |
+| Cluster | cluster | 0 | 16381 |
+| Cluster с TLS | cluster | 1 | 16381 |
+
+Для локальной проверки TLS используется тестовый CA,
+передаваемый через NODE_EXTRA_CA_CERTS.
+
 Обычный запуск тестов не требует Redis.
 
 ```powershell

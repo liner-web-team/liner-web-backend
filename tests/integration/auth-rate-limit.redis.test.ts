@@ -14,12 +14,22 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
     typeof import("../../src/config/env.js")
   >();
 
+  const redisMode = process.env.TEST_REDIS_MODE ?? "standalone";
+
+  if (redisMode !== "standalone" && redisMode !== "cluster") {
+    throw new Error("Invalid TEST_REDIS_MODE");
+  }
+  const protocol =
+    process.env.TEST_REDIS_TLS === "1" ? "rediss" : "redis";
+
+  const port = redisMode === "cluster" ? 16381 : 16380;
   return {
     env: {
       ...original.env,
       corsOrigins: ["http://localhost:5173"],
       authRateLimitStore: "redis",
-      redisUrl: "redis://127.0.0.1:16380",
+      redisMode,
+      redisUrl: `${protocol}://127.0.0.1:${port}`,
     },
   };
 });

@@ -29,6 +29,7 @@ import { createSoundCloudProvider } from "../infrastructure/integrations/playbac
 import { createAuthRepository } from "../infrastructure/repositories/auth.repository.js";
 import { createSessionRepository } from "../infrastructure/repositories/session.repository.js";
 import { createPlaybackEventRepository } from "../infrastructure/repositories/playback-event.repository.js";
+import { createPlaybackHistoryRepository } from "../infrastructure/repositories/playback-history.repository.js";
 
 //Infrastructure — сервисы безопасности.
 import { Argon2PasswordHasher } from "../infrastructure/security/argon2-password-hasher.js";
@@ -41,6 +42,7 @@ import { createCatalogService } from "../infrastructure/services/catalog.service
 import { createLyricsService } from "../infrastructure/services/lyrics.service.js";
 import { createPlaybackService } from "../infrastructure/services/playback.service.js";
 import { createPlaybackEventService } from "../infrastructure/services/playback-event.service.js";
+import { createPlaybackHistoryService } from "../infrastructure/services/playback-history.service.js";
 
 //Presentation — HTTP-контроллеры.
 import { AuthController } from "../presentation/controllers/auth.controller.js";
@@ -48,6 +50,7 @@ import { CatalogController } from "../presentation/controllers/catalog.controlle
 import { LyricsController } from "../presentation/controllers/lyrics.controller.js";
 import { PlaybackController } from "../presentation/controllers/playback.controller.js";
 import { PlaybackEventController } from "../presentation/controllers/playback-event.controller.js";
+import { PlaybackHistoryController } from "../presentation/controllers/playback-history.controller.js";
 
 export function registerDependencies(
   container: DependencyContainer,
@@ -126,6 +129,16 @@ export function registerDependencies(
       },
     ).scoped(),
 
+    playbackHistoryRepository: asFunction(
+      ({ db }: AppDependencies) => {
+        if (!db) {
+          throw new Error("Database is not initialized");
+        }
+
+        return createPlaybackHistoryRepository(db);
+      },
+    ).scoped(),
+
     //Infrastructure — сервисы безопасности.
 
     passwordHasher: asClass(
@@ -185,6 +198,11 @@ export function registerDependencies(
         ),
     ).scoped(),
 
+    playbackHistoryService: asFunction(
+      ({ playbackHistoryRepository }: AppDependencies) =>
+        createPlaybackHistoryService(playbackHistoryRepository),
+    ).scoped(),
+
     //Presentation — HTTP-контроллеры.
 
     authController: asClass(
@@ -205,6 +223,10 @@ export function registerDependencies(
 
     playbackEventController: asClass(
       PlaybackEventController,
+    ).scoped(),
+
+    playbackHistoryController: asClass(
+      PlaybackHistoryController,
     ).scoped(),
 
   } satisfies NameAndRegistrationPair<AppDependencies>;

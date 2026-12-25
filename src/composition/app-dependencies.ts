@@ -9,6 +9,7 @@ import type { createDatabase } from "../infrastructure/database/postgres.connect
 import type { AuthRepository } from "../application/interfaces/repositories/auth-repository.interface.js";
 import type { SessionRepository } from "../application/interfaces/repositories/session-repository.interface.js";
 import type { PlaybackEventRepository } from "../application/interfaces/repositories/playback-event-repository.interface.js";
+import type { PlaybackHistoryRepository } from "../application/interfaces/repositories/playback-history-repository.interface.js";
 
 //Application — интерфейсы интеграций.
 import type { CatalogGateway } from "../application/interfaces/integrations/catalog-gateway.interface.js";
@@ -26,6 +27,7 @@ import type { CatalogService } from "../application/interfaces/services/catalog-
 import type { LyricsService } from "../application/interfaces/services/lyrics-service.interface.js";
 import type { PlaybackService } from "../application/interfaces/services/playback-service.interface.js";
 import type { PlaybackEventService } from "../application/interfaces/services/playback-event-service.interface.js";
+import type { PlaybackHistoryService } from "../application/interfaces/services/playback-history-service.interface.js";
 
 //Presentation — HTTP-контроллеры.
 import type { AuthController } from "../presentation/controllers/auth.controller.js";
@@ -33,6 +35,7 @@ import type { CatalogController } from "../presentation/controllers/catalog.cont
 import type { LyricsController } from "../presentation/controllers/lyrics.controller.js";
 import type { PlaybackController } from "../presentation/controllers/playback.controller.js";
 import type { PlaybackEventController } from "../presentation/controllers/playback-event.controller.js";
+import type { PlaybackHistoryController } from "../presentation/controllers/playback-history.controller.js";
 
 
 
@@ -58,6 +61,7 @@ export interface AppDependencies {
   authRepository: AuthRepository;
   sessionRepository: SessionRepository;
   playbackEventRepository: PlaybackEventRepository;
+  playbackHistoryRepository: PlaybackHistoryRepository;
 
   //Сервисы безопасности.
   passwordHasher: PasswordHasher;
@@ -70,6 +74,7 @@ export interface AppDependencies {
   lyricsService: LyricsService;
   playbackService: PlaybackService;
   playbackEventService: PlaybackEventService;
+  playbackHistoryService: PlaybackHistoryService;
 
   //HTTP-контроллеры.
   authController: AuthController;
@@ -77,4 +82,5 @@ export interface AppDependencies {
   lyricsController: LyricsController;
   playbackController: PlaybackController;
   playbackEventController: PlaybackEventController;
+  playbackHistoryController: PlaybackHistoryController;
 }

@@ -35,6 +35,7 @@ import { catalogRoutes } from "./presentation/routes/catalog.routes.js";
 import { lyricsRoutes } from "./presentation/routes/lyrics.routes.js";
 import { playbackRoutes } from "./presentation/routes/playback.routes.js";
 import { playbackEventRoutes } from "./presentation/routes/playback-event.routes.js";
+import { playbackHistoryRoutes } from "./presentation/routes/playback-history.routes.js";
 
 interface AppConfig {
   enableDatabase?: boolean;
@@ -133,6 +134,16 @@ export function buildApp(
 
     getPlaybackEventController: (request) =>
       request.diScope.resolve("playbackEventController"),
+  });
+
+  //Регистрирует защищённый маршрут получения истории прослушивания.
+  app.register(playbackHistoryRoutes, {
+    prefix: "/v1/me",
+
+    requireAuth,
+
+    getPlaybackHistoryController: (request) =>
+      request.diScope.resolve("playbackHistoryController"),
   });
 
   return app;

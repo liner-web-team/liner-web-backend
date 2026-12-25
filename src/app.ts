@@ -16,6 +16,7 @@ import cookie from "@fastify/cookie";
 import { env } from "./config/env.js";
 
 //Composition Root.
+import rateLimitPlugin from "./composition/rate-limit.plugin.js";
 import { createDependencyContainer } from "./composition/container.js";
 import { registerDependencies } from "./composition/registrations.js";
 import databasePlugin from "./composition/database.plugin.js";
@@ -56,6 +57,8 @@ export function buildApp(
   registerCors(app, env.corsOrigins);
 
   app.register(cookie);
+
+  app.register(rateLimitPlugin);
 
   if (config.database) {
     app.decorate("db", config.database);

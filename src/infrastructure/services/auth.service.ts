@@ -35,19 +35,12 @@ export function createAuthService(
     async validateCredentials(input: LoginInput) {
       const user = await authRepository.findByEmail(input.email);
 
-      if (!user || !user.passwordHash) {
-        throw new AuthError(
-          "Invalid email or password",
-          "INVALID_CREDENTIALS",
-        );
-      }
-
       const passwordValid = await passwordHasher.verify(
-        user.passwordHash,
+        user?.passwordHash ?? null,
         input.password,
       );
 
-      if (!passwordValid) {
+      if (!user || !user.passwordHash || !passwordValid) {
         throw new AuthError(
           "Invalid email or password",
           "INVALID_CREDENTIALS",

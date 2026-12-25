@@ -1,10 +1,4 @@
-/**
- * Настройка политики CORS для браузерных запросов
- * к HTTP-серверу LINER Web Backend.
- *
- * Получает список разрешённых origins извне,
- * не обращаясь непосредственно к конфигурации окружения.
- */
+//Настраивает политику CORS для браузерных запросов.
 
 import cors from "@fastify/cors";
 import type { FastifyInstance } from "fastify";
@@ -20,5 +14,6 @@ export function registerCors(
   app.register(cors, {
     origin: [...corsOrigins],
     credentials: true,
+    exposedHeaders: ["Retry-After"],
   });
 }

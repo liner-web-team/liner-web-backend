@@ -16,6 +16,7 @@ import type {
 import type { AuthController } from "../controllers/auth.controller.js";
 import type { RequireAuth } from "../middleware/require-auth.js";
 import { AppError } from "../errors/app-error.js";
+import { createHash } from "node:crypto";
 
 // Зависимости, необходимые маршрутам авторизации.
 interface AuthRoutesOptions {
@@ -32,6 +33,21 @@ export const authRoutes: FastifyPluginAsync<
   AuthRoutesOptions
 > = async (app, options) => {
   const allowedOrigins = new Set(options.allowedOrigins);
+
+  //Ограничиваем количество попыток входа по email.
+  const checkLoginAccountLimit = app.createRateLimit({
+    max: 10,
+    timeWindow: "5 minutes",
+    keyGenerator: (request) => {
+      const { email } = request.body as LoginInput;
+
+      const hash = createHash("sha256")
+        .update(email.trim().toLowerCase())
+        .digest("hex");
+
+      return `login-account:${hash}`;
+    },
+  });
 
   //Отклоняет недоверенные браузерные источники до обработки POST-запроса.
   app.addHook("onRequest", async (request) => {
@@ -71,6 +87,33 @@ export const authRoutes: FastifyPluginAsync<
   app.post<{ Body: LoginInput }>(
     "/login",
     {
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: "1 minute",
+          hook: "onRequest",
+          continueExceeding: false,
+        },
+      },
+  
+      //Проверяет лимит попыток после валидации запроса.
+      preHandler: async (request, reply) => {
+        const limit = await checkLoginAccountLimit(request);
+
+        if (!limit.isAllowed && limit.isExceeded) {
+          reply.header(
+            "Retry-After",
+            String(Math.max(1, Math.ceil(limit.ttlInSeconds))),
+          );
+
+          throw new AppError(
+            "Too many requests",
+            429,
+            "RATE_LIMITED",
+          );
+        }
+      },
+
       schema: {
         body: {
           type: "object",

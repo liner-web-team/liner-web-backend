@@ -12,10 +12,16 @@ export class Argon2PasswordHasher implements PasswordHasher {
     });
   }
 
+  //Проверяет пароль с выполнением хеширования даже при отсутствии аккаунта.
   async verify(
-    passwordHash: string,
+    passwordHash: string | null,
     password: string,
   ): Promise<boolean> {
+    if (!passwordHash) {
+      await this.hash(password);
+      return false;
+    }
+
     return argon2.verify(passwordHash, password);
   }
 }

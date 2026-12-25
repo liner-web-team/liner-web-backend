@@ -4,7 +4,7 @@ export interface PasswordHasher {
   hash(password: string): Promise<string>;
 
   verify(
-    passwordHash: string,
+    passwordHash: string | null,
     password: string,
   ): Promise<boolean>;
 }

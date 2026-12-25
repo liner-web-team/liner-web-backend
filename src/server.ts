@@ -1,12 +1,17 @@
 import { buildApp } from "./app.js";
 import { env } from "./config/env.js";
 
-const app = buildApp({
-  logger: true,
-},
-{
-  enableDatabase: true,
-});
+const app = buildApp(
+  {
+    logger: true,
+    trustProxy: env.trustedProxies.length > 0
+      ? env.trustedProxies
+      : false,
+  },
+  {
+    enableDatabase: true,
+  },
+);
 
 async function startServer() {
   try {

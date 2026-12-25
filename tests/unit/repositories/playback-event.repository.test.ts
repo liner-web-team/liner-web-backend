@@ -11,7 +11,7 @@ const input: CreatePlaybackEventInput = {
   trackSnapshot: {
     id: "dQw4w9WgXcQ",
     title: "Track",
-    artists: [{ id: null, name: "Artist" }],
+    artists: [{ name: "Artist" }],
   },
   playedDurationMs: 30000,
   completionRate: 0.25,

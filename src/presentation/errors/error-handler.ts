@@ -21,6 +21,7 @@ import {
   PlaybackTrackMismatchError,
   InvalidPlaybackEventError,
   PlaybackEventConflictError,
+  PlaybackHistoryError,
 } from "../../application/errors/playback.error.js";
 
 // Преобразование ошибок авторизации в HTTP-статусы.
@@ -136,6 +137,24 @@ export function errorHandler(
     reply.code(statusCode).send({
       statusCode,
       code,
+      message: error.message,
+    } satisfies ErrorResponse);
+
+    return;
+  }
+
+  //Обработка ошибок получения истории прослушивания.
+  if (error instanceof PlaybackHistoryError) {
+    const statusCode = 400;
+
+    request.log.warn(
+      { code: error.code, statusCode },
+      "Playback history error",
+    );
+
+    reply.code(statusCode).send({
+      statusCode,
+      code: error.code,
       message: error.message,
     } satisfies ErrorResponse);
 

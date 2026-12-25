@@ -50,3 +50,19 @@ export class PlaybackEventConflictError extends Error {
     this.name = "PlaybackEventConflictError";
   }
 }
+export type PlaybackHistoryErrorCode =
+  | "INVALID_HISTORY_QUERY"
+  | "INVALID_HISTORY_CURSOR";
+
+//Ошибка получения истории прослушивания.
+export class PlaybackHistoryError extends Error {
+  constructor(public readonly code: PlaybackHistoryErrorCode) {
+    super(
+      code === "INVALID_HISTORY_CURSOR"
+        ? "Invalid history cursor"
+        : "Invalid history limit",
+    );
+
+    this.name = "PlaybackHistoryError";
+  }
+}

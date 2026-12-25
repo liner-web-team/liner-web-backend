@@ -19,7 +19,10 @@ describe("CatalogService", () => {
       .fn<CatalogGateway["search"]>()
       .mockResolvedValue({ items: [] });
 
-    const gateway: CatalogGateway = { search };
+    const gateway: CatalogGateway = {
+      search,
+      getTrackById: vi.fn<CatalogGateway["getTrackById"]>(),
+    };
 
     const service = createCatalogService(gateway);
 
@@ -49,7 +52,10 @@ describe("CatalogService", () => {
       .fn<CatalogGateway["search"]>()
       .mockResolvedValue(response);
 
-    const gateway: CatalogGateway = { search };
+    const gateway: CatalogGateway = {
+      search,
+      getTrackById: vi.fn<CatalogGateway["getTrackById"]>(),
+    };
 
     const service = createCatalogService(gateway);
 
@@ -72,7 +78,10 @@ describe("CatalogService", () => {
       .fn<CatalogGateway["search"]>()
       .mockRejectedValue(error);
 
-    const gateway: CatalogGateway = { search };
+    const gateway: CatalogGateway = {
+      search,
+      getTrackById: vi.fn<CatalogGateway["getTrackById"]>(),
+    };
 
     const service = createCatalogService(gateway);
 

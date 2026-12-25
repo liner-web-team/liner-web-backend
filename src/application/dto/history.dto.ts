@@ -44,3 +44,9 @@ export interface PlaybackHistoryResponse {
   items: PlaybackHistoryItem[];
   nextCursor: string | null;
 }
+
+//Параметры получения истории прослушивания.
+export interface PlaybackHistoryQuery {
+  limit?: number;
+  cursor?: string;
+}

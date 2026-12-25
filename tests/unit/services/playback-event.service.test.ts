@@ -6,7 +6,7 @@ import type { Track } from "../../../src/domain/entities/track.entity.js";
 import type { CatalogService } from "../../../src/application/interfaces/services/catalog-service.interface.js";
 import type { PlaybackEventRepository } from "../../../src/application/interfaces/repositories/playback-event-repository.interface.js";
 
-const track: Track = { id: "dQw4w9WgXcQ", title: "Track", artists: [{ id: null, name: "Artist" }], durationMs: 120000 };
+const track: Track = { id: "dQw4w9WgXcQ", title: "Track", artists: [{ name: "Artist" }], durationMs: 120000 };
 const input: RecordPlaybackEventRequest = { playbackSessionId: "playback-1", listeningSessionId: "listening-1", trackId: track.id, playedDurationMs: 30000, completionRate: 0.25 };
 
 // Создаёт сервис с изолированными зависимостями.
@@ -82,7 +82,7 @@ describe("PlaybackEventService", () => {
     expect(getTrackById).not.toHaveBeenCalled();
     expect(findOwnerByPlaybackSessionId).not.toHaveBeenCalled();
   });
-  it.each([{ ...track, title: " " }, { ...track, artists: [] }, { ...track, artists: [{ id: null, name: " " }] }, { ...track, durationMs: 0 }])("rejects invalid snapshot %#", async (snapshot) => {
+  it.each([{ ...track, title: " " }, { ...track, artists: [] }, { ...track, artists: [{ name: " " }] }, { ...track, durationMs: 0 }])("rejects invalid snapshot %#", async (snapshot) => {
     const { service, create } = setup();
     await expect(service.record("user-1", { ...input, trackSnapshot: snapshot })).rejects.toBeInstanceOf(InvalidPlaybackEventError);
     expect(create).not.toHaveBeenCalled();

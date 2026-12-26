@@ -4,6 +4,12 @@ import type { AxiosInstance } from "axios";
 
 //Infrastructure.
 import type { createDatabase } from "../infrastructure/database/postgres.connection.js";
+import type { RedisClient } from "../infrastructure/redis/redis-client.js";
+import type { RedisCache } from "../infrastructure/redis/redis-cache.js";
+import type {
+  CatalogService as LocalCatalogService,
+} from "../infrastructure/integrations/local-catalog/modules/catalog/catalog.service.js";
+import type { FastifyBaseLogger } from "fastify";
 
 //Application — интерфейсы репозиториев.
 import type { AuthRepository } from "../application/interfaces/repositories/auth-repository.interface.js";
@@ -45,6 +51,19 @@ export interface AppDependencies {
 
   //База данных.
   db?: ReturnType<typeof createDatabase>["db"];
+
+  //Общий Redis-клиент приложения.
+  redis: RedisClient | null;
+
+  //Логирование приложения.
+  logger: FastifyBaseLogger;
+
+  //Внутренний музыкальный каталог.
+  catalogCache: RedisCache;
+  localCatalogService: LocalCatalogService;
+
+  //Проверка пользовательского лимита запросов каталога.
+  catalogRateLimit: (userId: string) => Promise<void>;
 
   //HTTP-клиенты внешних микросервисов.
   catalogClient: AxiosInstance;

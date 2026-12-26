@@ -210,4 +210,136 @@ describe.skipIf(
 
     expect(row?.count).toBe(0);
   });
+
+  it.each(["email", "username"] as const)(
+    "rejects concurrent registrations with the same %s",
+    async (field) => {
+      const firstInput = createTestInput();
+      const secondInput = createTestInput();
+
+      if (field === "email") {
+        secondInput.email = firstInput.email.toUpperCase();
+      } else {
+        secondInput.username = firstInput.username;
+      }
+
+      //Использует независимое подключение к PostgreSQL.
+      const secondConnection = createDatabase(
+        getTestDatabaseUrl(),
+      );
+
+      try {
+        const firstRepository = createAuthRepository(
+          connection.db,
+        );
+
+        const secondRepository = createAuthRepository(
+          secondConnection.db,
+        );
+
+        //Одновременно запускает две регистрации.
+        const results = await Promise.allSettled([
+          firstRepository.createAccount(firstInput),
+          secondRepository.createAccount(secondInput),
+        ]);
+
+        const successful = results.filter(
+          (result) => result.status === "fulfilled",
+        );
+
+        const rejected = results.filter(
+          (result) => result.status === "rejected",
+        );
+
+        expect(successful).toHaveLength(1);
+        expect(rejected).toHaveLength(1);
+
+        expect(rejected[0]?.reason).toBeInstanceOf(
+          AccountAlreadyExistsError,
+        );
+
+        //Проверяет отсутствие дубликатов и наличие профиля.
+        const rows = await connection.sql`
+        SELECT
+          u.id,
+          p.user_id AS profile_user_id
+        FROM account.users u
+        LEFT JOIN account.profiles p ON p.user_id = u.id
+        WHERE u.email_normalized IN (
+          ${firstInput.email.toLowerCase()},
+          ${secondInput.email.toLowerCase()}
+        )
+        OR u.username IN (
+          ${firstInput.username},
+          ${secondInput.username}
+        )
+      `;
+
+        expect(rows).toHaveLength(1);
+
+        expect(rows[0]).toMatchObject({
+          id: successful[0]?.value,
+          profile_user_id: successful[0]?.value,
+        });
+      } finally {
+        await secondConnection.sql.end();
+      }
+    },
+  );
+
+  it("rolls back account creation when profile creation fails", async () => {
+    const input = createTestInput();
+
+    const repository = createAuthRepository(connection.db);
+
+    //Временно запрещает создание новых профилей в тестовой базе.
+    await connection.sql`
+    ALTER TABLE account.profiles
+    ADD CONSTRAINT test_reject_profile_insert
+    CHECK (false) NOT VALID
+  `;
+
+    try {
+      await expect(
+        repository.createAccount(input),
+      ).rejects.toMatchObject({
+        cause: {
+          code: "23514",
+        },
+      });
+
+      //Проверяет, что создание аккаунта было отменено.
+      const users = await connection.sql`
+      SELECT id
+      FROM account.users
+      WHERE email_normalized = ${input.email}
+         OR username = ${input.username}
+    `;
+
+      expect(users).toHaveLength(0);
+    } finally {
+      //Восстанавливает структуру тестовой таблицы.
+      await connection.sql`
+      ALTER TABLE account.profiles
+      DROP CONSTRAINT test_reject_profile_insert
+    `;
+    }
+
+    //Подтверждает возможность повторной регистрации после отката.
+    const userId = await repository.createAccount(input);
+
+    const [row] = await connection.sql`
+    SELECT
+      u.id,
+      p.user_id AS profile_user_id
+    FROM account.users u
+    JOIN account.profiles p ON p.user_id = u.id
+    WHERE u.id = ${userId}
+  `;
+
+    expect(row).toMatchObject({
+      id: userId,
+      profile_user_id: userId,
+    });
+  });
 });

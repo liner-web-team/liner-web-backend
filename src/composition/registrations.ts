@@ -21,6 +21,11 @@ import { createLyricsClient } from "../infrastructure/integrations/liner/lyrics.
 //Infrastructure — шлюзы интеграций.
 import { createCatalogGateway } from "../infrastructure/integrations/liner/catalog.gateway.js";
 import { createLyricsGateway } from "../infrastructure/integrations/liner/lyrics.gateway.js";
+import { RedisCache } from "../infrastructure/redis/redis-cache.js";
+import {
+  createLocalCatalogGateway,
+} from "../infrastructure/integrations/local-catalog/local-catalog.gateway.js";
+import { createCatalogRateLimit } from "../infrastructure/integrations/local-catalog/catalog-rate-limit.js";
 
 //Infrastructure — поставщики воспроизведения.
 import { createSoundCloudProvider } from "../infrastructure/integrations/playback/soundcloud/soundcloud.provider.js";
@@ -43,6 +48,9 @@ import { createLyricsService } from "../infrastructure/services/lyrics.service.j
 import { createPlaybackService } from "../infrastructure/services/playback.service.js";
 import { createPlaybackEventService } from "../infrastructure/services/playback-event.service.js";
 import { createPlaybackHistoryService } from "../infrastructure/services/playback-history.service.js";
+import {
+  CatalogService as LocalCatalogService,
+} from "../infrastructure/integrations/local-catalog/modules/catalog/catalog.service.js";
 
 //Presentation — HTTP-контроллеры.
 import { AuthController } from "../presentation/controllers/auth.controller.js";
@@ -79,11 +87,67 @@ export function registerDependencies(
         ),
     ).singleton(),
 
-    //Infrastructure — шлюзы интеграций.
+    //Infrastructure — кеш внутреннего каталога.
 
+    catalogCache: asFunction(
+      ({ redis }: AppDependencies) => {
+        if (!redis) {
+          throw new Error("Catalog Redis is not initialized");
+        }
+
+        return new RedisCache(redis, "catalog");
+      },
+    ).singleton(),
+
+    //Infrastructure — внутренний музыкальный каталог.
+
+    localCatalogService: asFunction(
+      ({
+        redis,
+        catalogCache,
+        logger,
+      }: AppDependencies) => {
+        if (!redis) {
+          throw new Error("Catalog Redis is not initialized");
+        }
+
+        return new LocalCatalogService({
+          redis,
+          cache: catalogCache,
+          log: logger,
+        });
+      },
+    ).singleton(),
+
+    //Infrastructure — шлюзы интеграций.
+    //Infrastructure — ограничение запросов музыкального каталога.
+    catalogRateLimit: asFunction(
+      ({ redis }: AppDependencies) => {
+        if (!redis) {
+          throw new Error("Catalog Redis is not initialized");
+        }
+
+        return createCatalogRateLimit(
+          redis,
+          env.catalogRatePerMinute,
+        );
+      },
+    ).singleton(),
+
+    //Выбирает реализацию каталога согласно конфигурации.
     catalogGateway: asFunction(
-      ({ catalogClient }: AppDependencies) =>
-        createCatalogGateway(catalogClient),
+      (dependencies: AppDependencies) => {
+        if (env.catalogMode === "local") {
+          return createLocalCatalogGateway(
+            dependencies.localCatalogService,
+            dependencies.catalogRateLimit,
+          );
+        }
+
+        return createCatalogGateway(
+          dependencies.catalogClient,
+        );
+      },
     ).scoped(),
 
     lyricsGateway: asFunction(

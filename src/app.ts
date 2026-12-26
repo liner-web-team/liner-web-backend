@@ -24,6 +24,7 @@ import databasePlugin from "./composition/database.plugin.js";
 //Presentation — обработка ошибок и плагины.
 import { errorHandler } from "./presentation/errors/error-handler.js";
 import { registerCors } from "./presentation/plugins/cors.js";
+import redisPlugin from "./composition/redis.plugin.js";
 
 //Presentation — middleware.
 import { createRequireAuth } from "./presentation/middleware/require-auth.js";
@@ -58,6 +59,8 @@ export function buildApp(
 
   app.register(cookie);
 
+  app.register(redisPlugin);
+
   app.register(rateLimitPlugin);
 
   if (config.database) {
@@ -72,7 +75,13 @@ export function buildApp(
     disposeOnResponse: true,
   });
 
+  //Регистрирует инфраструктурные зависимости после запуска плагинов.
   app.addHook("onReady", async () => {
+    container.register({
+      redis: asValue(app.redis),
+      logger: asValue(app.log),
+    });
+
     if (app.hasDecorator("db")) {
       container.register({
         db: asValue(app.db),

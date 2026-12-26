@@ -95,7 +95,7 @@ export const authRoutes: FastifyPluginAsync<
           continueExceeding: false,
         },
       },
-  
+
       //Проверяет лимит попыток после валидации запроса.
       preHandler: async (request, reply) => {
         const limit = await checkLoginAccountLimit(request);
@@ -169,6 +169,42 @@ export const authRoutes: FastifyPluginAsync<
   app.post<{ Body: RegisterInput }>(
     "/register",
     {
+      //Проверяет исходные типы полей до валидации JSON Schema.
+      preValidation: async (request) => {
+        const body: unknown = request.body;
+
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          Array.isArray(body)
+        ) {
+          throw new AppError(
+            "Invalid registration data",
+            400,
+            "INVALID_REGISTRATION_DATA",
+          );
+        }
+
+        const fields = [
+          "email",
+          "password",
+          "username",
+          "displayName",
+        ] as const;
+
+        for (const field of fields) {
+          if (
+            field in body &&
+            typeof (body as Record<string, unknown>)[field] !== "string"
+          ) {
+            throw new AppError(
+              "Registration fields must be strings",
+              400,
+              "INVALID_REGISTRATION_DATA",
+            );
+          }
+        }
+      },
       schema: {
         body: {
           type: "object",

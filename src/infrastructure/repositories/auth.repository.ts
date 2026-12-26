@@ -1,7 +1,7 @@
 // Инфраструктурная реализация репозитория авторизации.
 // Обеспечивает взаимодействие с PostgreSQL через Drizzle ORM.
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { createDatabase } from "../database/postgres.connection.js";
 import { users } from "../database/schema/users.schema.js";
@@ -48,6 +48,19 @@ export function createAuthRepository(
 
       try {
         return await db.transaction(async (tx) => {
+          //Проверяет конфликт с ранее сохранёнными ненормализованными именами.
+          const [existingUser] = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              sql`lower(btrim(${users.username})) = ${input.username}`,
+            )
+            .limit(1);
+
+          if (existingUser) {
+            throw new AccountAlreadyExistsError();
+          }
+          
           const [user] = await tx
             .insert(users)
             .values({

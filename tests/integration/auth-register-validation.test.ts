@@ -1,63 +1,265 @@
+//Проверяет серверную валидацию и нормализацию данных регистрации.
 
-import { afterAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { asValue } from "awilix";
+
 import { buildApp } from "../../src/app.js";
+import { createAuthService } from "../../src/infrastructure/services/auth.service.js";
+import { AccountAlreadyExistsError } from "../../src/application/errors/account-already-exists.error.js";
+
+import type { AuthRepository } from "../../src/application/interfaces/repositories/auth-repository.interface.js";
+import type { PasswordHasher } from "../../src/application/interfaces/security/password-hasher.interface.js";
 
 vi.mock("../../src/config/env.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../src/config/env.js")>();
-  return { env: { ...original.env, corsOrigins: ["http://localhost:5173"] } };
+  const original = await importOriginal<
+    typeof import("../../src/config/env.js")
+  >();
+
+  return {
+    env: {
+      ...original.env,
+      corsOrigins: ["http://localhost:5173"],
+      authRateLimitStore: "memory",
+    },
+  };
 });
 
+const userId = "test-user";
+
+const validInput = {
+  email: "test@example.com",
+  password: "TestPassword123!",
+  username: "testuser",
+  displayName: "Test User",
+};
+
+const createAccount = vi.fn<AuthRepository["createAccount"]>();
+const hash = vi.fn<PasswordHasher["hash"]>();
+
+const service = createAuthService(
+  {
+    findByEmail: vi.fn(),
+    createAccount,
+  },
+  {
+    createSession: vi.fn(),
+    findByTokenHash: vi.fn(),
+    rotateSession: vi.fn(),
+    isActiveSession: vi.fn(),
+    revokeReusedSessionByTokenHash: vi.fn(),
+    revokeSessionByTokenHash: vi.fn(),
+  },
+  {
+    hash,
+    verify: vi.fn(),
+  },
+  {
+    createAccessToken: vi.fn(),
+    verifyAccessToken: vi.fn(),
+  },
+  {
+    generate: vi.fn(),
+    hash: vi.fn(),
+  },
+);
+
 const app = buildApp();
+
+beforeAll(async () => {
+  await app.ready();
+
+  app.diContainer.register({
+    authService: asValue(service),
+  });
+});
+
+beforeEach(() => {
+  createAccount.mockReset().mockResolvedValue(userId);
+  hash.mockReset().mockResolvedValue("password-hash");
+});
 
 afterAll(async () => {
   await app.close();
 });
 
+//Отправляет запрос регистрации через HTTP-маршрут.
+function register(payload: Record<string, unknown>) {
+  return app.inject({
+    method: "POST",
+    url: "/auth/register",
+    headers: {
+      origin: "http://localhost:5173",
+    },
+    payload,
+  });
+}
+
 describe("POST /auth/register validation", () => {
-  it("rejects password shorter than 8 characters", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/auth/register",
-      headers: { origin: "http://localhost:5173" },
-      payload: {
-        email: "test@example.com",
-        password: "1234567",
-        username: "testuser",
-        displayName: "Test User",
-      },
+  it.each([
+    "1234567",
+    "a".repeat(257),
+  ])("rejects invalid password length", async (password) => {
+    const response = await register({
+      ...validInput,
+      password,
     });
 
     expect(response.statusCode).toBe(400);
+    expect(hash).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
   });
 
   it("rejects registration without username", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/auth/register",
-      headers: { origin: "http://localhost:5173" },
-      payload: {
-        email: "test@example.com",
-        password: "12345678",
-        displayName: "Test User",
-      },
+    const response = await register({
+      email: validInput.email,
+      password: validInput.password,
+      displayName: validInput.displayName,
     });
 
     expect(response.statusCode).toBe(400);
+    expect(hash).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
   });
 
-  it("rejects password longer than 256 characters", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/auth/register",
-      headers: { origin: "http://localhost:5173" },
-      payload: {
-        email: "test@example.com",
-        password: "a".repeat(257),
-        username: "testuser",
-        displayName: "Test User",
-      },
+  it("rejects invalid email", async () => {
+    const response = await register({
+      ...validInput,
+      email: "invalid-email",
     });
 
     expect(response.statusCode).toBe(400);
+    expect(hash).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "ab",
+    "a".repeat(31),
+    "alex-123",
+    "alex 123",
+    "Алексей",
+    "   ",
+  ])("rejects invalid username: %j", async (username) => {
+    const response = await register({
+      ...validInput,
+      username,
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: "INVALID_USERNAME",
+    });
+
+    expect(hash).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
+  });
+
+  it("rejects whitespace-only display name", async () => {
+    const response = await register({
+      ...validInput,
+      displayName: "   ",
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: "INVALID_DISPLAY_NAME",
+    });
+
+    expect(hash).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "abc",
+    "a".repeat(30),
+    "alex_123",
+  ])("accepts valid username: %s", async (username) => {
+    const response = await register({
+      ...validInput,
+      username,
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ userId });
+
+    expect(createAccount).toHaveBeenCalledExactlyOnceWith({
+      email: validInput.email,
+      username,
+      displayName: validInput.displayName,
+      passwordHash: "password-hash",
+    });
+  });
+
+  it("normalizes username and display name", async () => {
+    const response = await register({
+      ...validInput,
+      username: "  Alex_123  ",
+      displayName: "  Alex Musiienko  ",
+    });
+
+    expect(response.statusCode).toBe(201);
+
+    expect(createAccount).toHaveBeenCalledExactlyOnceWith({
+      email: validInput.email,
+      username: "alex_123",
+      displayName: "Alex Musiienko",
+      passwordHash: "password-hash",
+    });
+  });
+
+  it("preserves the original password", async () => {
+    const password = "  TestPassword123!  ";
+
+    const response = await register({
+      ...validInput,
+      password,
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(hash).toHaveBeenCalledExactlyOnceWith(password);
+  });
+
+  it("returns 409 when an account already exists", async () => {
+    createAccount.mockRejectedValue(
+      new AccountAlreadyExistsError(),
+    );
+
+    const response = await register(validInput);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: "ACCOUNT_ALREADY_EXISTS",
+    });
+  });
+
+  it.each([
+    { password: 12345678 },
+    { username: 12345 },
+    { displayName: 42 },
+    { email: ["test@example.com"] },
+    { username: ["testuser"] },
+    { displayName: null },
+  ])("rejects non-string registration data: %j", async (overrides) => {
+    const response = await register({
+      ...validInput,
+      ...overrides,
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: "INVALID_REGISTRATION_DATA",
+    });
+
+    expect(hash).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
   });
 });

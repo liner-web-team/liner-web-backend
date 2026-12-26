@@ -21,6 +21,8 @@ import { AccountAlreadyExistsError } from "../../application/errors/account-alre
 import { AuthError } from "../../application/errors/auth.error.js";
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+//Допустимый формат имени пользователя согласно Desktop.
+const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
 
 //Создаёт сервис авторизации и управления сессиями.
 export function createAuthService(
@@ -223,6 +225,26 @@ export function createAuthService(
 
     //Выполняет сценарий регистрации пользователя.
     async register(input: RegisterInput) {
+      const username = input.username.trim().toLowerCase();
+      const displayName = input.displayName.trim();
+
+      //Проверяет допустимый формат имени пользователя.
+      if (!USERNAME_PATTERN.test(username)) {
+        throw new AuthError(
+          "Username must contain 3 to 30 lowercase letters, digits or underscores",
+          "INVALID_USERNAME",
+        );
+      }
+
+      //Проверяет наличие отображаемого имени.
+      if (!displayName) {
+        throw new AuthError(
+          "Display name is required",
+          "INVALID_DISPLAY_NAME",
+        );
+      }
+
+      //Проверяет длину пароля.
       if (
         input.password.length < 8 ||
         input.password.length > 256
@@ -240,8 +262,8 @@ export function createAuthService(
       try {
         const userId = await authRepository.createAccount({
           email: input.email,
-          username: input.username,
-          displayName: input.displayName,
+          username,
+          displayName,
           passwordHash,
         });
 

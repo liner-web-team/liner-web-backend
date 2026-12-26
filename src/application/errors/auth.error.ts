@@ -5,6 +5,8 @@ export type AuthErrorCode =
   | "INVALID_ACCESS_TOKEN"
   | "INVALID_REFRESH_TOKEN"
   | "INVALID_PASSWORD"
+  | "INVALID_USERNAME"
+  | "INVALID_DISPLAY_NAME"
   | "ACCOUNT_ALREADY_EXISTS";
 
 export class AuthError extends Error {

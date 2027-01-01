@@ -53,6 +53,7 @@ function setup() {
     hasher,
     access,
     refresh,
+    () => ({ hashIp: vi.fn(), hashNetwork: () => "ab".repeat(32) }),
   );
 
   return {

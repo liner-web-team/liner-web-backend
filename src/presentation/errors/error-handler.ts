@@ -33,6 +33,7 @@ const authErrorStatusCodes = {
   INVALID_USERNAME: 400,
   INVALID_DISPLAY_NAME: 400,
   ACCOUNT_ALREADY_EXISTS: 409,
+  SIGNUP_NETWORK_LIMITED: 429,
 } as const;
 
 // Преобразование ошибок внешних интеграций в HTTP-статусы.

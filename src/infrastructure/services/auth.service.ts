@@ -9,6 +9,7 @@ import type {
 } from "../../application/dto/auth.dto.js";
 
 import type { AuthService } from "../../application/interfaces/services/auth-service.interface.js";
+import type { SignupNetworkService } from "../../application/interfaces/security/signup-network-service.interface.js";
 
 import type { AuthRepository } from "../../application/interfaces/repositories/auth-repository.interface.js";
 import type { SessionRepository } from "../../application/interfaces/repositories/session-repository.interface.js";
@@ -31,6 +32,7 @@ export function createAuthService(
   passwordHasher: PasswordHasher,
   accessTokenService: AccessTokenService,
   refreshTokenService: RefreshTokenService,
+  getSignupNetworkService: () => SignupNetworkService,
 ): AuthService {
   return {
     //Проверяет учётные данные пользователя.
@@ -224,7 +226,7 @@ export function createAuthService(
     },
 
     //Выполняет сценарий регистрации пользователя.
-    async register(input: RegisterInput) {
+    async register(input: RegisterInput, clientIp: string) {
       const username = input.username.trim().toLowerCase();
       const displayName = input.displayName.trim();
 
@@ -255,6 +257,8 @@ export function createAuthService(
         );
       }
 
+      const signupNetwork = getSignupNetworkService().hashNetwork(clientIp);
+
       const passwordHash = await passwordHasher.hash(
         input.password,
       );
@@ -265,6 +269,7 @@ export function createAuthService(
           username,
           displayName,
           passwordHash,
+          signupNetwork,
         });
 
         return { userId };

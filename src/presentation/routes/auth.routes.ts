@@ -15,6 +15,7 @@ import type {
 
 import type { AuthController } from "../controllers/auth.controller.js";
 import type { RequireAuth } from "../middleware/require-auth.js";
+import type { SignupNetworkService } from "../../application/interfaces/security/signup-network-service.interface.js";
 import { AppError } from "../errors/app-error.js";
 import { createHash } from "node:crypto";
 
@@ -22,6 +23,7 @@ import { createHash } from "node:crypto";
 interface AuthRoutesOptions {
   requireAuth: RequireAuth;
   allowedOrigins: readonly string[];
+  getSignupNetworkService: () => SignupNetworkService;
 
   getAuthController: (
     request: FastifyRequest,
@@ -169,6 +171,17 @@ export const authRoutes: FastifyPluginAsync<
   app.post<{ Body: RegisterInput }>(
     "/register",
     {
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: "10 minutes",
+          hook: "onRequest",
+          continueExceeding: false,
+          keyGenerator: (request) =>
+            `signup-ip:${options.getSignupNetworkService().hashIp(request.ip)}`,
+        },
+      },
+
       //Проверяет исходные типы полей до валидации JSON Schema.
       preValidation: async (request) => {
         const body: unknown = request.body;

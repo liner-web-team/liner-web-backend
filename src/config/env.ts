@@ -62,6 +62,9 @@ const databaseUrl =
 const jwtSecret =
   process.env.JWT_SECRET?.trim() ?? "";
 
+const signupNetworkSecret =
+  process.env.SIGNUP_NETWORK_SECRET?.trim() ?? "";
+
 //Проверяет настройки HTTP-сервера.
 if (host.trim() === "") {
   throw new Error("HOST must not be empty");
@@ -222,6 +225,7 @@ export const env = {
   linerLyricsApiKey,
   databaseUrl,
   jwtSecret,
+  signupNetworkSecret,
   authRateLimitStore,
   redisUrl,
   redisMode,

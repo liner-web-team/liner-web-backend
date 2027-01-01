@@ -33,6 +33,7 @@ function setup() {
     repository,
     { hash: vi.fn(async () => "password-hash"), verify: vi.fn(async () => true) },
     access, refresh,
+    () => ({ hashIp: vi.fn(), hashNetwork: () => "ab".repeat(32) }),
   );
   return { service, repository, access, refresh };
 }

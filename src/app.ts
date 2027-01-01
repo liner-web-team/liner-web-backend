@@ -103,6 +103,8 @@ export function buildApp(
 
     requireAuth,
     allowedOrigins: env.corsOrigins,
+    getSignupNetworkService: () =>
+      container.resolve("signupNetworkService"),
 
     getAuthController: (request) =>
       request.diScope.resolve("authController"),

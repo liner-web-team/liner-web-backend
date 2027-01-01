@@ -13,6 +13,7 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   return {
     env: {
       ...original.env,
+      signupNetworkSecret: "1a".repeat(32),
       corsOrigins: ["http://localhost:5173", "https://web.notliner.lol"],
     },
   };

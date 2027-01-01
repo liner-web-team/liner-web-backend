@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { createDatabase } from "../../src/infrastructure/database/postgres.connection.js";
 import { env } from "../../src/config/env.js";
+import { CryptoSignupNetworkService } from "../../src/infrastructure/security/crypto-signup-network.service.js";
 
 describe("Auth flow with Neon PostgreSQL", () => {
   it.skipIf(process.env.RUN_NEON_AUTH_TEST !== "1")(
@@ -28,6 +29,14 @@ describe("Auth flow with Neon PostgreSQL", () => {
       const app = buildApp({}, { enableDatabase: true });
 
       const testId = randomUUID().replaceAll("-", "");
+      const testIp = `2001:db8:${testId.slice(0, 4)}:${testId.slice(4, 6)}00::1`;
+
+      const networkHash = new CryptoSignupNetworkService(
+        env.signupNetworkSecret,
+      ).hashNetwork(testIp);
+
+      let registered = false;
+
       const email = `auth-${testId}@example.com`;
       const username = `auth_${testId.slice(0, 12)}`;
       const password = `Test-${randomUUID()}`;
@@ -38,6 +47,7 @@ describe("Auth flow with Neon PostgreSQL", () => {
         const registration = await app.inject({
           method: "POST",
           url: "/auth/register",
+          remoteAddress: testIp,
           headers: { origin },
           payload: {
             email,
@@ -48,6 +58,7 @@ describe("Auth flow with Neon PostgreSQL", () => {
         });
 
         expect(registration.statusCode).toBe(201);
+        registered = true;
 
         const { userId } = registration.json();
 
@@ -86,6 +97,13 @@ describe("Auth flow with Neon PostgreSQL", () => {
             DELETE FROM account.users
             WHERE email_normalized = ${email}
           `;
+
+          if (registered) {
+            await sql`
+              DELETE FROM account.signup_networks
+              WHERE network_hash = ${networkHash}
+            `;
+          }
         } finally {
           try {
             await app.close();

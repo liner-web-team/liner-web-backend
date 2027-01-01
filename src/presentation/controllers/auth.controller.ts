@@ -117,6 +117,7 @@ export class AuthController {
   ) {
     const result = await this.dependencies.authService.register(
       request.body,
+      request.ip,
     );
 
     return reply.code(201).send(result);

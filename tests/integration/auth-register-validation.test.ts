@@ -1,3 +1,4 @@
+import { Writable } from "node:stream";
 //Проверяет серверную валидацию и нормализацию данных регистрации.
 
 import {
@@ -285,5 +286,69 @@ it("returns 429 when the signup network is limited", async () => {
   expect(response.statusCode).toBe(429);
   expect(response.json()).toMatchObject({
     code: "SIGNUP_NETWORK_LIMITED",
+  });
+});
+
+
+describe("Registration log safety", () => {
+  it("does not expose credentials in logs when account creation fails", async () => {
+    const password = "RegistrationPrivatePassword123!";
+    const passwordHash = "private-registration-password-hash";
+    const logLines: string[] = [];
+
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        logLines.push(chunk.toString());
+        callback();
+      },
+    });
+
+    hash.mockResolvedValue(passwordHash);
+
+    createAccount.mockRejectedValue(
+      new Error(`Database failure: ${passwordHash}`),
+    );
+
+    const loggingApp = buildApp({
+      logger: {
+        level: "info",
+        stream,
+      },
+    });
+
+    try {
+      await loggingApp.ready();
+
+      loggingApp.diContainer.register({
+        authService: asValue(service),
+      });
+
+      const response = await loggingApp.inject({
+        method: "POST",
+        url: "/auth/register",
+        headers: {
+          origin: "http://localhost:5173",
+        },
+        payload: {
+          ...validInput,
+          password,
+        },
+      });
+
+      expect(response.statusCode).toBe(500);
+      expect(hash).toHaveBeenCalledExactlyOnceWith(password);
+      expect(createAccount).toHaveBeenCalledTimes(1);
+
+      const logs = logLines.join("");
+
+      expect(logs).toContain("Unhandled server error");
+      expect(logs).not.toContain(password);
+      expect(logs).not.toContain(passwordHash);
+
+      expect(response.body).not.toContain(password);
+      expect(response.body).not.toContain(passwordHash);
+    } finally {
+      await loggingApp.close();
+    }
   });
 });

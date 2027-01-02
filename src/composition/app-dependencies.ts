@@ -26,6 +26,7 @@ import type { PlaybackProvider } from "../application/interfaces/integrations/pl
 import type { PasswordHasher } from "../application/interfaces/security/password-hasher.interface.js";
 import type { AccessTokenService } from "../application/interfaces/security/access-token-service.interface.js";
 import type { RefreshTokenService } from "../application/interfaces/security/refresh-token-service.interface.js";
+import type { SignupNetworkService } from "../application/interfaces/security/signup-network-service.interface.js";
 
 //Application — интерфейсы прикладных сервисов.
 import type { AuthService } from "../application/interfaces/services/auth-service.interface.js";
@@ -86,6 +87,7 @@ export interface AppDependencies {
   passwordHasher: PasswordHasher;
   accessTokenService: AccessTokenService;
   refreshTokenService: RefreshTokenService;
+  signupNetworkService: SignupNetworkService;
 
   //Прикладные сервисы.
   authService: AuthService;

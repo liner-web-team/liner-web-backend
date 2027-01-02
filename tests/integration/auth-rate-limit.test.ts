@@ -16,6 +16,7 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   return {
     env: {
       ...original.env,
+      signupNetworkSecret: "1a".repeat(32),
       corsOrigins: ["http://localhost:5173"],
       authRateLimitStore: "memory",
     },
@@ -192,5 +193,168 @@ describe("POST /auth/login rate limiting", () => {
     );
 
     expect(otherClient.statusCode).toBe(401);
+  });
+});
+
+describe("POST /auth/register rate limiting", () => {
+  let app: FastifyInstance;
+
+  const register = vi.fn<AuthService["register"]>();
+
+  beforeEach(async () => {
+    register.mockReset().mockResolvedValue({
+      userId: "test-user",
+    });
+
+    app = buildApp({
+      trustProxy: ["192.0.2.254"],
+    });
+
+    await app.ready();
+
+    app.diContainer.register({
+      authService: asValue({ register }),
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function attempt(
+    remoteAddress: string,
+    forwardedFor?: string,
+    overrides: Record<string, unknown> = {},
+  ) {
+    return app.inject({
+      method: "POST",
+      url: "/auth/register",
+      remoteAddress,
+      headers: {
+        origin: "http://localhost:5173",
+        ...(forwardedFor
+          ? { "x-forwarded-for": forwardedFor }
+          : {}),
+      },
+      payload: {
+        email: "test@example.com",
+        password: "TestPassword123!",
+        username: "test_user",
+        displayName: "Test User",
+        ...overrides,
+      },
+    });
+  }
+
+  it("allows five attempts and rejects the sixth", async () => {
+    for (let i = 0; i < 5; i++) {
+      const response = await attempt("192.0.2.1");
+      expect(response.statusCode).toBe(201);
+    }
+
+    const response = await attempt("192.0.2.1");
+
+    expect(response.statusCode).toBe(429);
+    expect(response.json()).toMatchObject({
+      code: "RATE_LIMITED",
+    });
+
+    const retryAfter = Number(response.headers["retry-after"]);
+
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(600);
+    expect(register).toHaveBeenCalledTimes(5);
+  });
+
+  it("counts invalid registration attempts", async () => {
+    for (let i = 0; i < 5; i++) {
+      const response = await attempt(
+        "192.0.2.1",
+        undefined,
+        { email: "invalid-email" },
+      );
+
+      expect(response.statusCode).toBe(400);
+    }
+
+    const response = await attempt("192.0.2.1");
+
+    expect(response.statusCode).toBe(429);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("keeps independent limits for individual IP addresses", async () => {
+    for (let i = 0; i < 5; i++) {
+      await attempt("192.0.2.1");
+    }
+
+    expect((await attempt("192.0.2.1")).statusCode).toBe(429);
+    expect((await attempt("192.0.2.2")).statusCode).toBe(201);
+  });
+
+  it("shares the limit with IPv4-mapped IPv6 addresses", async () => {
+    for (let i = 0; i < 5; i++) {
+      await attempt("192.0.2.1");
+    }
+
+    const response = await attempt("::ffff:192.0.2.1");
+
+    expect(response.statusCode).toBe(429);
+  });
+
+  it("ignores spoofed headers from untrusted clients", async () => {
+    for (let i = 0; i < 5; i++) {
+      const response = await attempt(
+        "192.0.2.1",
+        `198.51.100.${i + 1}`,
+      );
+
+      expect(response.statusCode).toBe(201);
+    }
+
+    const response = await attempt(
+      "192.0.2.1",
+      "198.51.100.100",
+    );
+
+    expect(response.statusCode).toBe(429);
+    expect(register).toHaveBeenCalledTimes(5);
+  });
+
+  it("uses the client IP behind a trusted proxy", async () => {
+    for (let i = 0; i < 5; i++) {
+      await attempt("192.0.2.254", "198.51.100.1");
+    }
+
+    const blocked = await attempt(
+      "192.0.2.254",
+      "198.51.100.1",
+    );
+
+    const allowed = await attempt(
+      "192.0.2.254",
+      "198.51.100.2",
+    );
+
+    expect(blocked.statusCode).toBe(429);
+    expect(allowed.statusCode).toBe(201);
+  });
+
+  it("limits simultaneous registration attempts", async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        attempt("192.0.2.1"),
+      ),
+    );
+
+    expect(
+      responses.filter((r) => r.statusCode === 201),
+    ).toHaveLength(5);
+
+    expect(
+      responses.filter((r) => r.statusCode === 429),
+    ).toHaveLength(5);
+
+    expect(register).toHaveBeenCalledTimes(5);
   });
 });

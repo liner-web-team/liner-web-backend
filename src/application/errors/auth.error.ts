@@ -7,7 +7,8 @@ export type AuthErrorCode =
   | "INVALID_PASSWORD"
   | "INVALID_USERNAME"
   | "INVALID_DISPLAY_NAME"
-  | "ACCOUNT_ALREADY_EXISTS";
+  | "ACCOUNT_ALREADY_EXISTS"
+  | "SIGNUP_NETWORK_LIMITED";
 
 export class AuthError extends Error {
   // Создаёт прикладную ошибку авторизации с заданным кодом.

@@ -15,6 +15,11 @@ const app = buildApp(
 
 async function startServer() {
   try {
+    await app.ready();
+
+    // Проверяем конфигурацию сервиса защиты регистрации.
+    app.diContainer.resolve("signupNetworkService");
+
     await app.listen({
       port: env.port,
       host: env.host,

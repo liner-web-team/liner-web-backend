@@ -26,6 +26,7 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   return {
     env: {
       ...original.env,
+      signupNetworkSecret: "1a".repeat(32),
       corsOrigins: ["http://localhost:5173"],
       authRateLimitStore: "redis",
       redisMode,
@@ -151,5 +152,76 @@ describe("Distributed auth rate limiting", () => {
         await Promise.all([first.close(), second.close()]);
       }
     },
+  );
+});
+
+describe("Distributed registration rate limiting", () => {
+  it.skipIf(process.env.RUN_REDIS_AUTH_TEST !== "1")(
+    "shares registration limits across two backend instances",
+    async () => {
+      const first = buildApp();
+      const second = buildApp();
+
+      const register = vi.fn<AuthService["register"]>()
+        .mockResolvedValue({ userId: "test-user" });
+
+      function attempt(
+        app: FastifyInstance,
+        remoteAddress: string,
+      ) {
+        return app.inject({
+          method: "POST",
+          url: "/auth/register",
+          remoteAddress,
+          headers: {
+            origin: "http://localhost:5173",
+          },
+          payload: {
+            email: "test@example.com",
+            password: "TestPassword123!",
+            username: "test_user",
+            displayName: "Test User",
+          },
+        });
+      }
+
+      try {
+        await Promise.all([first.ready(), second.ready()]);
+
+        first.diContainer.register({
+          authService: asValue({ register }),
+        });
+
+        second.diContainer.register({
+          authService: asValue({ register }),
+        });
+
+        const sharedIp = createTestIp();
+
+        const responses = await Promise.all(
+          Array.from({ length: 10 }, (_, index) =>
+            attempt(index % 2 === 0 ? first : second, sharedIp),
+          ),
+        );
+
+        expect(
+          responses.filter((r) => r.statusCode === 201),
+        ).toHaveLength(5);
+
+        expect(
+          responses.filter((r) => r.statusCode === 429),
+        ).toHaveLength(5);
+
+        expect(register).toHaveBeenCalledTimes(5);
+
+        const otherIp = await attempt(second, createTestIp());
+
+        expect(otherIp.statusCode).toBe(201);
+        expect(register).toHaveBeenCalledTimes(6);
+      } finally {
+        await Promise.all([first.close(), second.close()]);
+      }
+    },
+    20000,
   );
 });

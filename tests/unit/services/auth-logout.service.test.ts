@@ -45,6 +45,7 @@ function setup() {
       verifyAccessToken: vi.fn(async () => ({ userId, sessionId })),
     },
     refresh,
+    () => ({ hashIp: vi.fn(), hashNetwork: () => "ab".repeat(32) }),
   );
 
   return { service, repository, refresh };

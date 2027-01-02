@@ -40,6 +40,7 @@ import { createPlaybackHistoryRepository } from "../infrastructure/repositories/
 import { Argon2PasswordHasher } from "../infrastructure/security/argon2-password-hasher.js";
 import { JwtAccessTokenService } from "../infrastructure/security/jwt-access-token.service.js";
 import { CryptoRefreshTokenService } from "../infrastructure/security/crypto-refresh-token.service.js";
+import { CryptoSignupNetworkService } from "../infrastructure/security/crypto-signup-network.service.js";
 
 //Infrastructure — реализации прикладных сервисов.
 import { createAuthService } from "../infrastructure/services/auth.service.js";
@@ -205,6 +206,10 @@ export function registerDependencies(
 
     //Infrastructure — сервисы безопасности.
 
+    signupNetworkService: asFunction(
+      () => new CryptoSignupNetworkService(env.signupNetworkSecret),
+    ).singleton(),
+
     passwordHasher: asClass(
       Argon2PasswordHasher,
     ).singleton(),
@@ -233,6 +238,7 @@ export function registerDependencies(
           passwordHasher,
           accessTokenService,
           refreshTokenService,
+          () => container.resolve("signupNetworkService"),
         ),
     ).scoped(),
 

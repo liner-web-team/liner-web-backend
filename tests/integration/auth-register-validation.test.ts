@@ -15,6 +15,7 @@ import { asValue } from "awilix";
 import { buildApp } from "../../src/app.js";
 import { createAuthService } from "../../src/infrastructure/services/auth.service.js";
 import { AccountAlreadyExistsError } from "../../src/application/errors/account-already-exists.error.js";
+import { AuthError } from "../../src/application/errors/auth.error.js";
 
 import type { AuthRepository } from "../../src/application/interfaces/repositories/auth-repository.interface.js";
 import type { PasswordHasher } from "../../src/application/interfaces/security/password-hasher.interface.js";
@@ -27,6 +28,7 @@ vi.mock("../../src/config/env.js", async (importOriginal) => {
   return {
     env: {
       ...original.env,
+      signupNetworkSecret: "1a".repeat(32),
       corsOrigins: ["http://localhost:5173"],
       authRateLimitStore: "memory",
     },
@@ -70,6 +72,7 @@ const service = createAuthService(
     generate: vi.fn(),
     hash: vi.fn(),
   },
+  () => ({ hashIp: vi.fn(), hashNetwork: () => "ab".repeat(32) }),
 );
 
 const app = buildApp();
@@ -92,10 +95,13 @@ afterAll(async () => {
 });
 
 //Отправляет запрос регистрации через HTTP-маршрут.
+let testNetwork = 1;
+
 function register(payload: Record<string, unknown>) {
   return app.inject({
     method: "POST",
     url: "/auth/register",
+    remoteAddress: `2001:db8:${(testNetwork++).toString(16)}::1`,
     headers: {
       origin: "http://localhost:5173",
     },
@@ -196,6 +202,7 @@ describe("POST /auth/register validation", () => {
       username,
       displayName: validInput.displayName,
       passwordHash: "password-hash",
+      signupNetwork: "ab".repeat(32),
     });
   });
 
@@ -213,6 +220,7 @@ describe("POST /auth/register validation", () => {
       username: "alex_123",
       displayName: "Alex Musiienko",
       passwordHash: "password-hash",
+      signupNetwork: "ab".repeat(32),
     });
   });
 
@@ -261,5 +269,21 @@ describe("POST /auth/register validation", () => {
 
     expect(hash).not.toHaveBeenCalled();
     expect(createAccount).not.toHaveBeenCalled();
+  });
+});
+
+it("returns 429 when the signup network is limited", async () => {
+  createAccount.mockRejectedValue(
+    new AuthError(
+      "Registration is currently unavailable for this network",
+      "SIGNUP_NETWORK_LIMITED",
+    ),
+  );
+
+  const response = await register(validInput);
+
+  expect(response.statusCode).toBe(429);
+  expect(response.json()).toMatchObject({
+    code: "SIGNUP_NETWORK_LIMITED",
   });
 });

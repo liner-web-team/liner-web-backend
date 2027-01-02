@@ -1,12 +1,32 @@
+import { buildApp } from "../../src/app.js";
+import { CryptoSignupNetworkService } from "../../src/infrastructure/security/crypto-signup-network.service.js";
+
+vi.mock("../../src/config/env.js", async (importOriginal) => {
+  const original = await importOriginal<
+    typeof import("../../src/config/env.js")
+  >();
+
+  return {
+    env: {
+      ...original.env,
+      corsOrigins: ["http://localhost:5173"],
+      authRateLimitStore: "memory",
+      catalogMode: "remote",
+      signupNetworkSecret: "1a".repeat(32),
+    },
+  };
+});
+
 //Проверяет уникальность аккаунтов в изолированной базе PostgreSQL.
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 
 import { createDatabase } from "../../src/infrastructure/database/postgres.connection.js";
@@ -41,6 +61,13 @@ async function initializeAuthSchema(
   sql: ReturnType<typeof createDatabase>["sql"],
 ): Promise<void> {
   await sql`CREATE SCHEMA IF NOT EXISTS account`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS account.signup_networks (
+      network_hash text PRIMARY KEY,
+      blocked_until timestamptz NOT NULL
+    )
+  `;
 
   await sql`
     CREATE TABLE IF NOT EXISTS account.users (
@@ -104,6 +131,7 @@ function createTestInput() {
     username: `user_${suffix}`,
     displayName: "Test User",
     passwordHash: "test-password-hash",
+    signupNetwork: randomBytes(32).toString("hex"),
   };
 }
 
@@ -155,6 +183,7 @@ describe.skipIf(
     await expect(
       repository.createAccount({
         ...input,
+        signupNetwork: randomBytes(32).toString("hex"),
         email: input.email.toUpperCase(),
         username: `${input.username}_2`,
       }),
@@ -171,6 +200,7 @@ describe.skipIf(
     await expect(
       repository.createAccount({
         ...input,
+        signupNetwork: randomBytes(32).toString("hex"),
         email: `another_${input.email}`,
       }),
     ).rejects.toBeInstanceOf(AccountAlreadyExistsError);
@@ -317,6 +347,14 @@ describe.skipIf(
     `;
 
       expect(users).toHaveLength(0);
+
+      const reservations = await connection.sql`
+        SELECT network_hash
+        FROM account.signup_networks
+        WHERE network_hash = ${input.signupNetwork}
+      `;
+
+      expect(reservations).toHaveLength(0);
     } finally {
       //Восстанавливает структуру тестовой таблицы.
       await connection.sql`
@@ -342,4 +380,296 @@ describe.skipIf(
       profile_user_id: userId,
     });
   });
+
+
+  it("reserves the network and rejects repeated registration", async () => {
+    const repository = createAuthRepository(connection.db);
+    const first = createTestInput();
+    const userId = await repository.createAccount(first);
+
+    const [row] = await connection.sql`
+      SELECT
+        u.signup_network,
+        s.blocked_until::text,
+        s.blocked_until >
+          clock_timestamp() + interval '719 hours 59 minutes'
+          AS valid_ttl
+      FROM account.users u
+      JOIN account.signup_networks s
+        ON s.network_hash = u.signup_network
+      WHERE u.id = ${userId}
+    `;
+
+    expect(row).toMatchObject({
+      signup_network: first.signupNetwork,
+      valid_ttl: true,
+    });
+
+    await expect(
+      repository.createAccount({
+        ...createTestInput(),
+        signupNetwork: first.signupNetwork,
+      }),
+    ).rejects.toMatchObject({
+      code: "SIGNUP_NETWORK_LIMITED",
+    });
+
+    const [unchanged] = await connection.sql`
+      SELECT blocked_until::text
+      FROM account.signup_networks
+      WHERE network_hash = ${first.signupNetwork}
+    `;
+
+    expect(unchanged?.blocked_until).toBe(row?.blocked_until);
+  });
+
+  it("preserves the restriction after account deletion", async () => {
+    const repository = createAuthRepository(connection.db);
+    const first = createTestInput();
+    const userId = await repository.createAccount(first);
+
+    await connection.sql`
+      DELETE FROM account.users
+      WHERE id = ${userId}
+    `;
+
+    await expect(
+      repository.createAccount({
+        ...createTestInput(),
+        signupNetwork: first.signupNetwork,
+      }),
+    ).rejects.toMatchObject({
+      code: "SIGNUP_NETWORK_LIMITED",
+    });
+  });
+
+  it("allows registration after expiration", async () => {
+    const repository = createAuthRepository(connection.db);
+    const first = createTestInput();
+
+    await repository.createAccount(first);
+
+    await connection.sql`
+      UPDATE account.signup_networks
+      SET blocked_until = clock_timestamp() - interval '1 second'
+      WHERE network_hash = ${first.signupNetwork}
+    `;
+
+    const userId = await repository.createAccount({
+      ...createTestInput(),
+      signupNetwork: first.signupNetwork,
+    });
+
+    expect(userId).toEqual(expect.any(String));
+
+    const [row] = await connection.sql`
+      SELECT blocked_until >
+        clock_timestamp() + interval '719 hours 59 minutes'
+        AS valid_ttl
+      FROM account.signup_networks
+      WHERE network_hash = ${first.signupNetwork}
+    `;
+
+    expect(row?.valid_ttl).toBe(true);
+  });
+
+  it.each(["new", "expired"] as const)(
+    "prevents concurrent registration on a %s network",
+    async (state) => {
+      const first = createTestInput();
+      const second = {
+        ...createTestInput(),
+        signupNetwork: first.signupNetwork,
+      };
+
+      if (state === "expired") {
+        await connection.sql`
+          INSERT INTO account.signup_networks (
+            network_hash,
+            blocked_until
+          )
+          VALUES (
+            ${first.signupNetwork},
+            clock_timestamp() - interval '1 second'
+          )
+        `;
+      }
+
+      const secondConnection = createDatabase(
+        getTestDatabaseUrl(),
+      );
+
+      try {
+        const firstRepository = createAuthRepository(connection.db);
+        const secondRepository = createAuthRepository(
+          secondConnection.db,
+        );
+
+        const results = await Promise.allSettled([
+          firstRepository.createAccount(first),
+          secondRepository.createAccount(second),
+        ]);
+
+        const successful = results.filter(
+          (result) => result.status === "fulfilled",
+        );
+
+        const rejected = results.filter(
+          (result) => result.status === "rejected",
+        );
+
+        expect(successful).toHaveLength(1);
+        expect(rejected).toHaveLength(1);
+
+        expect(rejected[0]?.reason).toMatchObject({
+          code: "SIGNUP_NETWORK_LIMITED",
+        });
+
+        const [row] = await connection.sql`
+          SELECT count(*)::integer AS count
+          FROM account.users
+          WHERE signup_network = ${first.signupNetwork}
+        `;
+
+        expect(row?.count).toBe(1);
+      } finally {
+        await secondConnection.sql.end();
+      }
+    },
+  );
+
+  it("allows registrations from different networks", async () => {
+    const repository = createAuthRepository(connection.db);
+
+    const first = createTestInput();
+    const second = createTestInput();
+
+    const firstUserId = await repository.createAccount(first);
+    const secondUserId = await repository.createAccount(second);
+
+    expect(firstUserId).not.toBe(secondUserId);
+  });
+
+
+
+  it.each(["IPv4", "IPv6"] as const)(
+    "enforces network restrictions through HTTP for %s",
+    async (family) => {
+      const bytes = randomBytes(3);
+      const a = bytes.readUInt8(0);
+      const b = bytes.readUInt8(1);
+      const c = bytes.readUInt8(2);
+
+      const hex = (value: number) =>
+        value.toString(16).padStart(2, "0");
+
+      const ipv6Prefix = `${hex(a)}${hex(b)}`;
+
+      const addresses = family === "IPv4"
+        ? [
+            `10.${a}.${b}.1`,
+            `10.${a}.${b}.2`,
+            `10.${a}.${(b + 1) % 256}.1`,
+          ]
+        : [
+            `2001:db8:${ipv6Prefix}:${hex(c)}00::1`,
+            `2001:db8:${ipv6Prefix}:${hex(c)}ff::2`,
+            `2001:db8:${ipv6Prefix}:${hex((c + 1) % 256)}00::1`,
+          ];
+
+      const [firstIp, sameNetworkIp, otherNetworkIp] =
+        addresses as [string, string, string];
+
+      const secondConnection = createDatabase(
+        getTestDatabaseUrl(),
+      );
+
+      const firstApp = buildApp(
+        { trustProxy: false },
+        { database: connection.db },
+      );
+
+      const secondApp = buildApp(
+        { trustProxy: false },
+        { database: secondConnection.db },
+      );
+
+      const hasher = new CryptoSignupNetworkService(
+        "1a".repeat(32),
+      );
+
+      function register(
+        app: typeof firstApp,
+        remoteAddress: string,
+      ) {
+        const input = createTestInput();
+
+        return app.inject({
+          method: "POST",
+          url: "/auth/register",
+          remoteAddress,
+          headers: {
+            origin: "http://localhost:5173",
+          },
+          payload: {
+            email: input.email,
+            username: input.username,
+            displayName: input.displayName,
+            password: "TestPassword123!",
+          },
+        });
+      }
+
+      try {
+        await Promise.all([
+          firstApp.ready(),
+          secondApp.ready(),
+        ]);
+
+        const first = await register(firstApp, firstIp);
+        expect(first.statusCode).toBe(201);
+
+        const repeated = await register(
+          secondApp,
+          sameNetworkIp,
+        );
+
+        expect(repeated.statusCode).toBe(429);
+        expect(repeated.json()).toMatchObject({
+          code: "SIGNUP_NETWORK_LIMITED",
+        });
+
+        const other = await register(
+          secondApp,
+          otherNetworkIp,
+        );
+
+        expect(other.statusCode).toBe(201);
+
+        const { userId } = first.json();
+
+        const [row] = await connection.sql`
+          SELECT u.signup_network, s.network_hash
+          FROM account.users u
+          JOIN account.signup_networks s
+            ON s.network_hash = u.signup_network
+          WHERE u.id = ${userId}
+        `;
+
+        expect(row).toMatchObject({
+          signup_network: hasher.hashNetwork(firstIp),
+          network_hash: hasher.hashNetwork(firstIp),
+        });
+      } finally {
+        await Promise.all([
+          firstApp.close(),
+          secondApp.close(),
+        ]);
+
+        await secondConnection.sql.end();
+      }
+    },
+    20000,
+  );
+
 });

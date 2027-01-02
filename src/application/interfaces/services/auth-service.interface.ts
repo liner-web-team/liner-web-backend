@@ -54,7 +54,10 @@ export interface AuthService {
   }>;
 
   // Выполняет регистрацию пользователя.
-  register(input: RegisterInput): Promise<{
+  register(
+    input: RegisterInput,
+    clientIp: string,
+  ): Promise<{
     userId: string;
   }>;
   //Завершает текущую пользовательскую сессию.

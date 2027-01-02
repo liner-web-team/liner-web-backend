@@ -6,6 +6,8 @@ import { eq, sql } from "drizzle-orm";
 import type { createDatabase } from "../database/postgres.connection.js";
 import { users } from "../database/schema/users.schema.js";
 import { profiles } from "../database/schema/profiles.schema.js";
+import { signupNetworks } from "../database/schema/signup-networks.schema.js";
+import { AuthError } from "../../application/errors/auth.error.js";
 
 import type {
   AuthRepository,
@@ -48,6 +50,31 @@ export function createAuthRepository(
 
       try {
         return await db.transaction(async (tx) => {
+          // Атомарно резервирует сетевой префикс на 30 суток.
+          const blockedUntil = sql`clock_timestamp() + interval '720 hours'`;
+
+          const [reservation] = await tx
+            .insert(signupNetworks)
+            .values({
+              networkHash: input.signupNetwork,
+              blockedUntil,
+            })
+            .onConflictDoUpdate({
+              target: signupNetworks.networkHash,
+              set: { blockedUntil },
+              setWhere: sql`${signupNetworks.blockedUntil} <= clock_timestamp()`,
+            })
+            .returning({
+              networkHash: signupNetworks.networkHash,
+            });
+
+          if (!reservation) {
+            throw new AuthError(
+              "Registration is currently unavailable for this network",
+              "SIGNUP_NETWORK_LIMITED",
+            );
+          }
+
           //Проверяет конфликт с ранее сохранёнными ненормализованными именами.
           const [existingUser] = await tx
             .select({ id: users.id })
@@ -69,6 +96,7 @@ export function createAuthRepository(
               username: input.username.trim(),
               displayName: input.displayName.trim(),
               passwordHash: input.passwordHash,
+              signupNetwork: input.signupNetwork,
             })
             .returning({ id: users.id });
 

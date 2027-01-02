@@ -15,4 +15,5 @@ export interface CreateAuthAccountInput {
   username: string;
   displayName: string;
   passwordHash: string;
+  signupNetwork: string;
 }
